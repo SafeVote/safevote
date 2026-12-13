@@ -852,6 +852,7 @@ check: format-check lint typecheck rule-evidence
 	python3 -IB deploy/container/test_image_contents.py
 	python3 -IB scripts/check-open-work.py
 	python3 -IB tests/test_open_work.py
+	python3 -IB tests/test_kit_action_workflows.py
 	python3 -IB tests/test_signature_campaign.py
 	python3 -IB scripts/check-signature-campaign.py docs/measurements/signatures-e6bbf3f6/campaign.txt
 	python3 -IB tests/test_wire_vectors.py

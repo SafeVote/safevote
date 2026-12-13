@@ -31,6 +31,7 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | Kit directory | Contents |
 | --- | --- |
 | `source/` | The commit ID, raw commit object in `commit.raw` and `source.tar` made directly from tracked blobs |
+| `ci-actions/` | Pinned upstream archives and the [workflow dependency index](#restore-github-actions-offline) |
 | `archive-tools/` (optional) | Two GNU source archives and their detached signatures for building gzip and tar |
 | `toolchain/` | Host Node and Lean releases, the Elan bootstrap archive for Veil and their pinned SHA-256 sums |
 | `npm/` | An inventory of all seven npm lockfiles, Veil workspace pins and registry tarballs checked against their SHA-512 values |
@@ -43,6 +44,40 @@ The inventory names the platform and commit, lists directories and hashes the fi
 | `wasm/` | Lean and Lean VIR Git packs, archives for the host WASI SDK, shared WASI sysroot and HACL* source, and an inventory of the pins |
 
 For collection from existing downloads, `SAFEVOTE_KIT_DOWNLOADS` selects a directory containing the Node, Lean, Elan and Gradle archives under their original names. Set `SAFEVOTE_KIT_ANDROID_MAVEN` to a complete [Android dependency directory](../ui/README.md) to collect it locally. Otherwise the collector fetches each file by its pinned digest. `LEAN4_SRC` and `LEAN_VIR_SRC` select clean Git checkouts at the pinned revisions. `WASI_SDK_ARCHIVE` names the compressed SDK file. The collector checks the npm cache for each tarball and fetches missing entries. Treat `create` as a networked operation.
+
+### Restore GitHub Actions offline
+
+The [collector](../scripts/kit_actions.py) reads the workflows from the archived source. The six external calls use five repositories because the cache restore and save steps share a tree. Local reusable workflows stay in the signed source. The kit retains every upstream file, including the prebuilt JavaScript that the runner would load.
+
+To reuse earlier downloads, set `SAFEVOTE_KIT_ACTIONS` to a directory of `<repository>-<revision>.tar.gz` files before `create`. For example, the checkout archive is `checkout-3d3c42e5aac5ba805825da76410c181273ba90b1.tar.gz`. A missing or mismatched local file stops collection. With the variable unset, the collector requests each archive from GitHub by commit. Keep a copy of the approved compressed bytes in the mirror.
+
+To check an existing kit with its own copy of Node, use a new output directory outside the kit.
+
+```sh
+python3 -IB tests/replay_kit_actions.py "$KIT" --digest "$DIGEST" --output "$PWD/build/restored-actions"
+```
+
+The [replay](../tests/replay_kit_actions.py) uses the same network restrictions as the offline builder. It checks the inventory and source commit, then restores each action into `actions/<repository>/<revision>/`. Node checks the syntax of each distinct entry point without executing it. The [Linux reproduction job](../.github/workflows/reproduce.yml) runs this check against its mirror. The runner image, runner-supplied runtime, hosted services and inputs fetched by actions during an online job remain separate dependencies.
+
+#### Reviewing an action update
+
+1. Check the upstream release, signer, full commit ID and license before changing the workflow. Compare the intended Git tree with the archive, including executable bits. Obtain the raw signed commit with `git cat-file commit <revision>` in a trusted upstream checkout. Keep the exact bytes, including the final newline.
+2. Change the workflow revision and the [reviewed pins](../scripts/kit_actions.json) together. The pin records the signed commit as a UTF-8 JSON string, its revision, the tree ID and the archive SHA-256. Offline checks reconstruct the Git object IDs and verify the signed bytes by identity. An independent review must establish trust in the signing key.
+3. Run `make check` for the [workflow reference check](../tests/test_kit_action_workflows.py) and `make kit-test` for the offline controls. The reader accepts the repository’s current block syntax, local reusable workflows and Node 24 actions. Review a new workflow form, action runtime or subdirectory before adding support.
+4. Collect a new kit and compare `ci-actions/index.json` with the earlier approved copy. It binds each workflow reference to the source URL, archive, tree, package version, license, package metadata, lockfile and the scripts invoked by the runner. Replay the mirror before approval. Use the matching historical checkout to inspect a kit made before these inputs were required.
+
+#### macOS arm64 rehearsal
+
+At `01378fba`, the collector created a 906-file default kit with networking disabled. The inventory SHA-256 was `97bc45c334ddfbcd0eec1d15393f90607027b4affe55d25eb96ef2e640be261c`. The [action index](measurements/ci-actions-01378fba.json) matched an independent online collection byte for byte. Its SHA-256 was `fd85f9048d539dd8c91786499d49afb8da792b172da3d43becb2e45d718510b9`.
+
+The original and mirror each restored 594 files, including 23 executable files. The trees matched independent Git checkouts of [cache 6.1.0](https://github.com/actions/cache/releases/tag/v6.1.0), [checkout 7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1), [download-artifact 8.0.2](https://github.com/actions/download-artifact/releases/tag/v8.0.2), [setup-node 7.2.0](https://github.com/actions/setup-node/releases/tag/v7.2.0) and [upload-artifact 7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2). GitHub reported valid commit signatures for all five. Node 24.24.0 parsed all seven distinct entry points in both restores. Both copies were on one machine under local control.
+
+| Change to a disposable copy | Result |
+| --- | --- |
+| Remove the checkout archive | Missing input, no output tree |
+| Replace checkout with the cache archive | SHA-256 mismatch before extraction |
+| Remove the setup-node post step from the index | Dependency index mismatch before publication |
+| Flip the executable bit on the restored checkout script | Git tree mismatch on recheck |
 
 ### Browser arithmetic
 

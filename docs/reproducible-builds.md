@@ -143,7 +143,7 @@ Limits:
 | Lean | Version | [lean-toolchain](../lean-toolchain). CI and container builds also pin release hashes. |
 | WASI compiler and target libraries | Archive SHA-256 | [Host SDK and shared sysroot](../wasm/build.py). Set `WASI_SYSROOT_ARCHIVE` to the compressed target archive for a local build or [kit collection](release-kit.md#browser-arithmetic). |
 | CI runner image | Release | `ubuntu-26.04`, `ubuntu-24.04` and `macos-26` |
-| CI actions | Commit | The workflows |
+| CI actions | Commit, Git tree and archive SHA-256 | [Reviewed workflow pins](../scripts/kit_actions.json) and [offline recovery](release-kit.md#restore-github-actions-offline) |
 | Poll base images, PostgreSQL 17 and the Dockerfile frontend | Release and digest | [Dockerfile](../deploy/container/Dockerfile) and [compose.yaml](../deploy/container/compose.yaml) |
 
 `make reproduce-test` fails when one of the pins on Node, a workflow or an image is loosened. It needs Node only.

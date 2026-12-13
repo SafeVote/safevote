@@ -8,6 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 from kit_action_workflows import references
+import kit_actions
 
 
 OLD = "a1" * 20
@@ -29,7 +30,8 @@ class WorkflowReferencesTest(unittest.TestCase):
         self.workflow("test.yml", "on: push\njobs:\n  build:\n    steps:\n" + body)
 
     def test_current_workflow_inventory(self):
-        self.assertEqual(set(references(ROOT)), {
+        _, calls = kit_actions._plan(ROOT)
+        self.assertEqual(set(calls), {
             "actions/checkout", "actions/setup-node", "actions/cache/restore",
             "actions/cache/save", "actions/upload-artifact", "actions/download-artifact",
         })

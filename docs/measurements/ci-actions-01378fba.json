@@ -1,0 +1,211 @@
+{
+  "actions": {
+    "actions/cache/restore": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/restore-only/index.js",
+            "sha256": "8522c6be9a4650a3b1571f7222293f262cc4c4708fbe061d8ed04654d476cf16"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "7d070f6b64d9bcc530fe99cc21eaaa4b3c364e0b2d367d7735671fa202a03b32"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "58169857e6b2c4ab9f4f0eb411c9a617a51ed9bf8e422d2e423260261b6354a7"
+        },
+        "manifest": {
+          "path": "restore/action.yml",
+          "sha256": "bb552a94cec165255080b7e13fe3d2051c6c79e321e99435b5859dc7de5e9057"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "8e7cd46e3ad2dd9c28396062bba195094bee10d9db1ce5a9c9df2e44828aad9b"
+        },
+        "runtime": "node24",
+        "version": "6.1.0"
+      },
+      "repository": "actions/cache",
+      "revision": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "sha256": "a1cba4f9b8125ca18bfd117aefcd97ac16a3e57489ed1a3c26eb32f8fec2124d",
+      "tree": "dc231685132920fededfd7666b19601d06d8a998",
+      "url": "https://codeload.github.com/actions/cache/tar.gz/55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+    },
+    "actions/cache/save": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/save-only/index.js",
+            "sha256": "0d3cf341a79cdc0a8ce5a71103f46174e12cf4f98db46f15b8e604932eefd487"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "7d070f6b64d9bcc530fe99cc21eaaa4b3c364e0b2d367d7735671fa202a03b32"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "58169857e6b2c4ab9f4f0eb411c9a617a51ed9bf8e422d2e423260261b6354a7"
+        },
+        "manifest": {
+          "path": "save/action.yml",
+          "sha256": "5da400e1a7551cee617339fd1a5281483d71e6c56d86dd117fbd354f047308ec"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "8e7cd46e3ad2dd9c28396062bba195094bee10d9db1ce5a9c9df2e44828aad9b"
+        },
+        "runtime": "node24",
+        "version": "6.1.0"
+      },
+      "repository": "actions/cache",
+      "revision": "55cc8345863c7cc4c66a329aec7e433d2d1c52a9",
+      "sha256": "a1cba4f9b8125ca18bfd117aefcd97ac16a3e57489ed1a3c26eb32f8fec2124d",
+      "tree": "dc231685132920fededfd7666b19601d06d8a998",
+      "url": "https://codeload.github.com/actions/cache/tar.gz/55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
+    },
+    "actions/checkout": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/index.js",
+            "sha256": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+          },
+          "post": {
+            "path": "dist/index.js",
+            "sha256": "b604bf1c08a471aedf51ddddbd3e8d03041683db270692d66cd1b4b097457818"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "4f8c64aa3807a20365c0b9c1ef4c4639549146a1ebd9ebe379e8fde1dff7938e"
+        },
+        "manifest": {
+          "path": "action.yml",
+          "sha256": "d59219cb79590abdb877deaa14e3b65a00c05318bf5a6f3b989b9162b5d08c35"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "8b1127cee8fbd48ed687737f631f6e49a767a8e9484a87a7fb8fe913118d52c4"
+        },
+        "runtime": "node24",
+        "version": "7.0.1"
+      },
+      "repository": "actions/checkout",
+      "revision": "3d3c42e5aac5ba805825da76410c181273ba90b1",
+      "sha256": "b59292069298c7be5ffd9c636431a229faff70ece00e0c24fd31baeb7b309fa3",
+      "tree": "150e70ecad5ebf06a559a01ea3a56d9a3236d2b1",
+      "url": "https://codeload.github.com/actions/checkout/tar.gz/3d3c42e5aac5ba805825da76410c181273ba90b1"
+    },
+    "actions/download-artifact": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/index.js",
+            "sha256": "7834b909df0fd656f5ac1c4c4ab4ee3b5e2673e4f4f763549d8abbca16bc5bbe"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "0c3b588cf7742b8c6fd86cd11dfb4a91b73140845dbd7bd9c63ed0b8e2d87f6a"
+        },
+        "manifest": {
+          "path": "action.yml",
+          "sha256": "e98559b7a31ba31be4709f20d22102dc2737fa630f69a339eb89981151e505fe"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "3cb12ab5f8f76d115f8c85469a155d56b79610ddd5faa945697c16098ec83a6e"
+        },
+        "runtime": "node24",
+        "version": "8.0.2"
+      },
+      "repository": "actions/download-artifact",
+      "revision": "9000827ccba6bdab643e8b6fd33ac0654aef8333",
+      "sha256": "0469682bf9b16a2ec8fe730420bef575b829dd5c6ab89e37748a361bcad45358",
+      "tree": "d1b5a401d10c29a27d5a21af0265a4e46a5980ac",
+      "url": "https://codeload.github.com/actions/download-artifact/tar.gz/9000827ccba6bdab643e8b6fd33ac0654aef8333"
+    },
+    "actions/setup-node": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/setup/index.js",
+            "sha256": "5fa97f2955c7383c1f32b695970a57c30d9720dd6ccbfaaa7f1944eb94356eee"
+          },
+          "post": {
+            "path": "dist/cache-save/index.js",
+            "sha256": "a85c1f56152fed83c2e0057202a681419cf8f4e67b5c480f0ce6ed2f10e954f0"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "7d070f6b64d9bcc530fe99cc21eaaa4b3c364e0b2d367d7735671fa202a03b32"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "a51f0a17001d437fee6228611988b7da94c8110dc142956af37e4f91923cdd26"
+        },
+        "manifest": {
+          "path": "action.yml",
+          "sha256": "20ccd79458f29cad2bc186c3cc5247b2b3523230375c0e2453dce033979804a8"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "9be149cd7aac5154f41bbca555954bc24fc1976c54405b7fdaa8cd2c7c889388"
+        },
+        "runtime": "node24",
+        "version": "7.2.0"
+      },
+      "repository": "actions/setup-node",
+      "revision": "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
+      "sha256": "c32737d17d12805ff388f890a43e80beceedda3108008c74e507a4998d399e42",
+      "tree": "e1d8253a065d0a251daf1cec5511b3d841ae8db6",
+      "url": "https://codeload.github.com/actions/setup-node/tar.gz/8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce"
+    },
+    "actions/upload-artifact": {
+      "metadata": {
+        "entrypoints": {
+          "main": {
+            "path": "dist/upload/index.js",
+            "sha256": "c0e58b240360573e6d6c82ea1bb22deff4f85883e00211a52bd27822c3a22617"
+          }
+        },
+        "license": {
+          "path": "LICENSE",
+          "sha256": "3e855ffa704114a51628ef8f0bf3aeb41728adf9d9070e263bf58aa5640b0eb5"
+        },
+        "lock": {
+          "path": "package-lock.json",
+          "sha256": "1d91c8ae4f454eb20c364e8c6498258c467daf11d48b703d007a7010b3c85415"
+        },
+        "manifest": {
+          "path": "action.yml",
+          "sha256": "c5979822866a72362e609844b6ebe77d4b7e759af68cc1c2c425dcf51481fab4"
+        },
+        "package": {
+          "path": "package.json",
+          "sha256": "6006e753abafb2519b884767c8a67abff6c0c6636e6c83eae1081501fbcda56e"
+        },
+        "runtime": "node24",
+        "version": "7.0.2"
+      },
+      "repository": "actions/upload-artifact",
+      "revision": "cf430e030ddbb5b0abf93d22962f4752f3646cd9",
+      "sha256": "082ff3f390265f902386d7fc59c52d91fdd8e9d36d4bb5fdc94f44a70ec04b75",
+      "tree": "df84027e80651ef90737ddee32cb089085a42a4f",
+      "url": "https://codeload.github.com/actions/upload-artifact/tar.gz/cf430e030ddbb5b0abf93d22962f4752f3646cd9"
+    }
+  },
+  "version": 1
+}
