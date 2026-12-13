@@ -9,6 +9,8 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { verifyOpenReceipt, verifyOpenTally } from "../clients/typescript/safevote.ts";
+import { verifyOpenHead } from "../remote/format2/recording.ts";
+import { openTallyStore } from "../remote/format2/store.ts";
 import { receiptRequest } from "../ui/receipt/request.ts";
 import { savedReceipt } from "../ui/receipt/saved.ts";
 import { launchBrowser } from "./browser.ts";
@@ -171,6 +173,15 @@ try {
   enter();
   assert.equal((await exited)[0], 0, stderr);
   assert.deepEqual(await readFile(join(dir, "final.svu")), record);
+  const history = await readFile(join(dir, "recorded.sva"));
+  const recorded = await verifyOpenHead(pins, history);
+  assert.equal(recorded.size, 8);
+  const store = await openTallyStore(join(dir, "open-intake.sqlite"), pins);
+  try {
+    assert.deepEqual(await store.state(), { ...recorded, history, frozen: true });
+  } finally {
+    store.close();
+  }
   console.log(
     "The organizer approved the fresh No ballot count at phone width. The download and saved receipt verified against the original election pins.",
   );

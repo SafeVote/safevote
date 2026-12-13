@@ -7,8 +7,10 @@ import { openCountPacket } from "../../remote/format2/open-operator.ts";
 import { rehearseSignedOpenSums } from "../../remote/format2/open-sum.ts";
 import { rehearseOpenUnit } from "../../remote/format2/open-unit.ts";
 import { closeOpenElection } from "../../remote/format2/operator.ts";
-import { checkOpenRecording, proposeOpenRecording } from "../../remote/format2/recording.ts";
+import { proposeOpenRecording, type Recording } from "../../remote/format2/recording.ts";
+import { openTallyService } from "../../remote/format2/service.ts";
 import type { PublicElection } from "../../remote/format2/setup.ts";
+import { openTallyStore } from "../../remote/format2/store.ts";
 import type { OpenCountJob } from "../../remote/organizer/open-count-port.ts";
 import type { SavedReceipt } from "../../ui/receipt/saved.ts";
 import { createOpenCountJob } from "./open-count.ts";
@@ -65,13 +67,25 @@ export async function runOpenElection({
   });
 
   signal?.throwIfAborted();
-  const proposed = await proposeOpenRecording(pins, history, ballot.packet);
-  if (proposed.tracker !== ballot.tracker) throw Error("receipt-mismatch");
-  signal?.throwIfAborted();
-  const note = await operators.witness(proposed.checkpoint);
-  const recorded = await checkOpenRecording(pins, history, ballot.packet, Buffer.from(note));
-  if (recorded.tracker !== ballot.tracker || recorded.revision !== proposed.revision)
-    throw Error("receipt-mismatch");
+  const database = join(folder, "open-intake.sqlite");
+  const store = await openTallyStore(database, pins, history);
+  let recorded: Recording;
+  try {
+    const { voter } = openTallyService(store, async (checkpoint) => {
+      signal?.throwIfAborted();
+      return operators.witness(checkpoint);
+    });
+    const head = await voter.head();
+    if (!head.history.equals(history)) throw Error("stale-head");
+    const proposed = await proposeOpenRecording(pins, head.history, ballot.packet);
+    if (proposed.tracker !== ballot.tracker) throw Error("receipt-mismatch");
+    signal?.throwIfAborted();
+    recorded = await voter.cast(head, ballot.packet);
+    if (recorded.tracker !== ballot.tracker || recorded.revision !== proposed.revision)
+      throw Error("receipt-mismatch");
+  } finally {
+    store.close();
+  }
   const receipt: SavedReceipt = {
     pin: pins.definition,
     code: pins.election,
@@ -83,7 +97,21 @@ export async function runOpenElection({
   console.log("Witnessed ballot receipt saved in " + join(folder, "receipt.json"));
 
   signal?.throwIfAborted();
-  const closed = await closeOpenElection(pins, recorded.history, operators);
+  const reopened = await openTallyStore(database, pins);
+  let frozen: Buffer;
+  try {
+    const saved = await reopened.head();
+    if (
+      saved.root !== recorded.root ||
+      saved.size !== recorded.position + 1 ||
+      !saved.history.equals(recorded.history)
+    )
+      throw Error("stale-head");
+    frozen = (await reopened.freeze(saved)).history;
+  } finally {
+    reopened.close();
+  }
+  const closed = await closeOpenElection(pins, frozen, operators);
   signal?.throwIfAborted();
   const sums = await rehearseSignedOpenSums(pins, closed, operators);
   signal?.throwIfAborted();
