@@ -232,7 +232,9 @@ reserved for a proof whose soundness needs no such assumption.
 
 The [integer transcript](shuffle-transcript.md) defines the proof body and both challenges. The [shared verifier](../../SafeVote/Format2/ShuffleChain.lean) checks the signed stage links and proof equations for a supplied matrix. The [witnessed entry point](../../SafeVote/Format2/WitnessedMix.lean) supplies the closed history, ordered attachments and selected opening. A valid signature on an incorrect proof still fails `proof.shuffle`.
 
-PENDING(shuffle-algorithm): extend the bounded integer profile to larger units and the curve suite. The direct statement hash includes every input and output cell for each batch scalar. The preview recomputes those bytes per row. [SHUFFLE-04](../open-work.md#shuffle-04) covers streaming and the resource comparison.
+The [bounded P-384 verifier](../../SafeVote/Format2/CurveShuffle.lean) checks a supplied stage context, input and output matrices, ordered generators and one proof commitment. The [two-row experiment](../measurements/curve-shuffle/README.md) uses a provisional generator tag and seed convention. Each batch scalar hashes the complete statement. The integer verifier caches the common SHA-256 prefix. [SHUFFLE-04](../open-work.md#shuffle-04) records the separate large integer trial.
+
+PENDING(shuffle-algorithm): registration of the curve parameters and integration of this check into the signed stage sequence remain open.
 
 The [conditional extraction argument](shuffle-transcript.md#what-extraction-proves) identifies the assumptions needed to recover one permutation of complete rows. [Threshold opening](../../SafeVote/Format2/ShuffleOpening.lean) preserves this multiset when the guardians supply truthful factors.
 

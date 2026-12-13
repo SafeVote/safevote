@@ -142,7 +142,7 @@ and times on the reference low profile, and an outside review of its proofs.
 
 [Decision D27](15-decisions.md#d27-the-first-shuffle-type) selects Terelius and Wikström with a common permutation for every column. The [integer transcript](shuffle-transcript.md) specifies deterministic CBOR, zero-based stages, the canvass root, the full ciphertext matrices and full-width hash-to-scalar. The [compiled verifier](../../SafeVote/Format2/ShuffleChain.lean) checks a sequence of signed stages against supplied input rows. Only the shared Lean verifier may enter voting builds. The TypeScript experiment remains a research oracle.
 
-The draft targets at most 64 rows and 256 ciphertexts per matrix. The [remaining proofs](../open-work.md#shuffle-03) cover extraction and the correspondence to counted ballots. The [scale comparison](../open-work.md#shuffle-04) covers larger budgets and the curve suite once its hash-to-group domain is settled. The reserved `hash-only` option still needs a specification and resource measurements.
+The draft targets at most 64 rows and 256 ciphertexts per matrix. The [conditional proofs](../open-work.md#shuffle-03) cover extraction and the correspondence to counted ballots. The [P-384 experiment](../measurements/curve-shuffle/README.md) replays a two-row swap using the proposed tag and reports the observed outcomes of changed proofs and inputs. The [integer experiment](../measurements/integer-shuffle-c3205e28/README.md) uses a separate 50,000-row proof. The reserved `hash-only` option still needs a specification and resource measurements.
 
 ### `curve-suite`
 

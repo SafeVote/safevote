@@ -1,4 +1,6 @@
 import SafeVote.Profile.P384Hash
+import Hash.Sha256.Hex
+import Lean.Data.Json
 
 /-! Full affine output points for P384_XMD:SHA-384_SSWU_RO_ from
     https://www.rfc-editor.org/rfc/rfc9380.html#section-j.2.1 . The tag is the
@@ -25,8 +27,38 @@ private def vectors : List (String × Point) := [
       0xea857285a33abb516732915c353c75c576bf82ccc96adb63c094dde580021eddeafd91f8c0bfee6f636528f3d0c47fd2)
 ]
 
+private def rfcTag := "QUUX-V01-CS02-with-P384_XMD:SHA-384_SSWU_RO_"
+
+private def generatorTag := "SV2-V01-with-P384_XMD:SHA-384_SSWU_RO_"
+
+-- The inputs of generators 0, 1 and 2 in the independent shuffle fixture, in order.
+private def generatorMessages : List String := [
+  "5b25df07e2763219d00942e5d308a461f062574c6cd04d7b56c3bcdf7491e640",
+  "37d55e4aae1b1fb2a710a04f2c65503dea3388a614c26810eb4d809ca54a651d",
+  "297ae73cbedd917e77d79186d0dfc8070e1574d62e82d35213f4ed760cf42b98"
+]
+
+private def checkReference : IO Unit := do
+  let json ← IO.ofExcept (Lean.Json.parse (← IO.FS.readFile "tests/fixtures/p384-hash.json"))
+  let rows ← IO.ofExcept json.getArr?
+  let expected := vectors.map (fun (msg, _) => (rfcTag, Hash.Sha256.Hex.encode msg.toUTF8)) ++
+    generatorMessages.map (fun msg => (generatorTag, msg))
+  unless rows.size == 8 && expected.length == 8 do throw (IO.userError "expected eight hash vectors")
+  for (row, (tag, hex)) in rows.toList.zip expected do
+    let fields ← IO.ofExcept row.getObj?
+    let label ← IO.ofExcept (row.getObjValAs? String "description")
+    let suppliedTag ← IO.ofExcept (row.getObjValAs? String "tag")
+    let message ← IO.ofExcept (row.getObjValAs? String "message")
+    let point ← IO.ofExcept (row.getObjValAs? String "point")
+    unless fields.size == 4 && !label.isEmpty && suppliedTag == tag && message == hex do
+      throw (IO.userError s!"unexpected fields, tag or message in hash vector {label}")
+    let some bytes := Hash.Sha256.Hex.decode? message | throw (IO.userError s!"invalid hex in {label}")
+    let some actual := hashToCurve tag.toUTF8 bytes | throw (IO.userError s!"hash-to-curve refused {label}")
+    unless Hash.Sha256.Hex.encode (SafeVote.Profile.P384.suite.encode actual) == point do
+      throw (IO.userError s!"compressed point differs from the independent reference for {label}")
+
 def main : IO Unit := do
-  let dst := "QUUX-V01-CS02-with-P384_XMD:SHA-384_SSWU_RO_".toUTF8
+  let dst := rfcTag.toUTF8
   for (msg, expected) in vectors do
     unless hashToCurve dst msg.toUTF8 == some expected do
       throw (IO.userError s!"RFC 9380 J.2.1 mismatch for the {msg.utf8ByteSize}-byte message")
@@ -52,4 +84,5 @@ def main : IO Unit := do
     let tag : ByteArray := ⟨Array.replicate size 0x61⟩
     unless (hashToCurve tag msg).isNone do
       throw (IO.userError s!"expected refusal for a {size}-byte tag")
-  IO.println "Verified all five RFC 9380 J.2.1 P-384 points, the empty-message field elements and map outputs, and four tag boundaries."
+  checkReference
+  IO.println "Verified eight independent compressed points, all five RFC 9380 J.2.1 P-384 points, the empty-message field elements and map outputs, and four tag boundaries."

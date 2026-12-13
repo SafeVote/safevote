@@ -88,7 +88,7 @@ shared-opening-test:
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedCheck.lean
 	"$(LAKE)" env lean -DwarningAsError=true --run tests/SharedComplaint.lean
 
-test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test curve-shuffle-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
+test: verifier-inventory proofs wire-vectors curve-rows-test curve-parts-test curve-shuffle-test curve-write-in-test shared-opening-test channel-cli device-inclusion-test native archive verify verify-exchange research-test publication-test engine-test sig-test signed-ballot-test mix-file-test county-history-test county-packet-test shuffle-transport-test indexed-roll-test verify-ceremony-stream-test format2-operator-test
 	"$(LAKE)" env lean --run tests/Suite.lean
 	"$(LAKE)" env lean --run tests/PublicProof.lean
 	"$(LAKE)" env lean --run tests/FixedBase.lean
@@ -281,6 +281,16 @@ county-packet-test: county-history-drivers
 			< "$$d/record.svu2" > "$$work/verified"; \
 		cmp "$$d/events.json" "$$work/verified"; \
 	done
+
+.PHONY: curve-write-in-driver curve-write-in-test
+curve-write-in-driver: test-archives
+	mkdir -p build/curve
+	"$(LAKE)" env lean -DwarningAsError=true -c build/curve/CurveWriteIn.c tests/CurveWriteIn.lean
+	"$(LAKE)" env leanc -O3 -o build/curve/CurveWriteIn build/curve/CurveWriteIn.c \
+		.lake/build/lib/libsafevote_SafeVote.a .lake/build/lib/libsafevote_Hash.a
+
+curve-write-in-test: curve-write-in-driver
+	build/curve/CurveWriteIn
 
 .PHONY: curve-shuffle-driver curve-shuffle-test
 curve-shuffle-driver: test-archives

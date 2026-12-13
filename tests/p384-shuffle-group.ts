@@ -3,7 +3,11 @@
 // https://www.rfc-editor.org/rfc/rfc9380.html#section-8.3
 import assert from "node:assert/strict";
 import { createECDH, createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { parseArgs } from "node:util";
 import type { Bytes, Group } from "../engine/shuffle.ts";
+import { fieldsOf, parse } from "./helpers.ts";
+import { cbor } from "./results-export-fixture.ts";
 import { modInverse } from "./fuzz/rsa.ts";
 import { modPow } from "./mod-pow.ts";
 import { curves } from "./sig/ecdsa.ts";
@@ -169,11 +173,53 @@ if (import.meta.main) {
       "027b18d210b1f090ac701f65f606f6ca18fb8d081e3bc6cbd937c5604325f1cdea4c15c10a54ef303aabf2ea58bd9947a4",
     ],
   ];
-  for (const [message, expected] of vectors) {
-    const point = hashToCurve(Buffer.from(message), "QUUX-V01-CS02-with-P384_XMD:SHA-384_SSWU_RO_");
+  const { values } = parseArgs({ options: { vectors: { type: "string" } } });
+  const rfcTag = "QUUX-V01-CS02-with-P384_XMD:SHA-384_SSWU_RO_";
+  const output = vectors.map(([message, expected], i) => {
+    const bytes = Buffer.from(message);
+    const point = hashToCurve(bytes, rfcTag);
     assert(p384ShuffleGroup.member(point));
     assert.equal(Buffer.from(encodePoint(point)).toString("hex"), expected);
+    return {
+      description: `RFC 9380 Appendix J.2.1, case ${i + 1} (${bytes.length}-byte message)`,
+      tag: rfcTag,
+      message: bytes.toString("hex"),
+      point: expected,
+    };
+  });
+
+  // Reconstruct the three inputs of tests/curve-shuffle-vector.ts from its public
+  // context and check the complete ordered bases against the retained fixture manifest.
+  const context = [Buffer.alloc(32, 1), Buffer.alloc(32, 2), Buffer.alloc(32, 3), 0n, 1n];
+  const bases = [];
+  for (const index of [0n, 1n, 2n]) {
+    const preimage = cbor([...context, index]);
+    const message = createHash("sha512")
+      .update("sv2/mix-generator\0")
+      .update(preimage)
+      .digest()
+      .subarray(0, 32);
+    const base = encodePoint(await p384ShuffleGroup.hash(message));
+    bases.push(base);
+    output.push({
+      description: `Two-row P-384 shuffle, generator ${index}`,
+      tag: diagnosticDST,
+      message: message.toString("hex"),
+      point: Buffer.from(base).toString("hex"),
+    });
   }
+  const manifest = fieldsOf(
+    parse(
+      readFileSync(
+        new URL("../docs/measurements/curve-shuffle/manifest.json", import.meta.url),
+        "utf8",
+      ),
+    ),
+  );
+  assert.equal(
+    createHash("sha256").update(cbor(bases)).digest("hex"),
+    fieldsOf(manifest["hashes"])["bases.cbor"],
+  );
   // u=0 reaches the exceptional SWU denominator, which the message vectors rarely exercise.
   const exceptional = mapToCurve(0n);
   assert(exceptional !== null && p384ShuffleGroup.member(exceptional));
@@ -191,5 +237,11 @@ if (import.meta.main) {
   const seed = Buffer.alloc(32, 3);
   const derived = await p384ShuffleGroup.hash(seed);
   assert(!p384ShuffleGroup.equal(derived, hashToCurve(seed, "different fixture domain")));
-  console.log("P-384 shuffle group passed five RFC 9380 vectors and OpenSSL arithmetic controls.");
+  const json = JSON.stringify(output, null, 2) + "\n";
+  if (values.vectors !== undefined) writeFileSync(values.vectors, json);
+  else
+    assert.equal(readFileSync(new URL("./fixtures/p384-hash.json", import.meta.url), "utf8"), json);
+  console.log(
+    "P-384 shuffle group passed five RFC 9380 vectors, three pinned generators and OpenSSL arithmetic controls.",
+  );
 }

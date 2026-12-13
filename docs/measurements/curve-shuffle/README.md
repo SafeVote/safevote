@@ -54,3 +54,42 @@ node tests/curve-shuffle-vector.ts --measure "$dir"
 cmp docs/measurements/curve-shuffle/manifest.json "$dir/manifest.json"
 build/shuffle/CurveShuffle "$dir" 858f422fe79d813d06beca25a2d3188e97ac91399db84f202f40fe0e4ba96b45 --measure
 ```
+
+## Recorded results
+
+At `26c4b95e` on 12 December 2026, both processes completed within their
+limits and all twelve digests matched. The native check accepted the swap
+and all three recomputed bases matched the independent list in order.
+
+| Step | Milliseconds |
+| --- | ---: |
+| Prepare the two inputs in Node 24.24.0 | 2 |
+| Derive the three generators in the test prover | 57 |
+| Mix and check the opened marks | 110 |
+| Prove | 39 |
+| Independent verification, original and changed | 363 and 361 |
+| Write files | 2 |
+| Derive the three generators in native Lean | 10 |
+| Compare the generators | 0 at millisecond resolution |
+| Read the original file and check its root and fields | 12 |
+| Verify the original equations | 131 |
+
+The generator process took 1.544 seconds with a peak RSS of 118,374,400
+bytes. The native process including the refusal controls took 1.030 seconds
+with a peak RSS of 6,324,224 bytes. The supervisor checked for completion
+every half second. The phase timers run inside each process. Other work
+ran on this host during the trial.
+
+| Control | Observed result |
+| --- | --- |
+| Substitute the first base for the last | `proof.shuffle` |
+| Remove one byte or add or misindex a chunk | `invalid-wire` |
+| Supply the other root | `row.body-digest` |
+| Increment the last response and recompute the root | Parsing succeeded, then the equation failed with `proof.shuffle` |
+| Change the tag, stage input or output coordinate | `proof.shuffle` |
+| Use the identity key or mixer zero | `proof.shuffle` |
+| Oversized key or matrix coordinate | `suite.element` |
+| Exceed the matrix width or row limit | `limits.exceeded` |
+
+The curve trial establishes the bounded case only. It gives no county-scale
+P-384 throughput estimate.
