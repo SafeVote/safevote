@@ -58,6 +58,8 @@ async function runLine(pins: Pins | undefined, operation: string, input: Buffer)
       "verify-roster-approval",
       "review-test",
       "prepare-test",
+      "review-open-test",
+      "prepare-open-test",
       "prepare-checkpoint",
       "verify-checkpoint-part",
       "finish-checkpoint",
@@ -314,6 +316,10 @@ export async function operatorField(
     | "prepare-canvass-close"
     | "propose-close"
     | "check-close"
+    | "prepare-open-voting-close"
+    | "prepare-open-canvass-close"
+    | "propose-open-close"
+    | "check-open-close"
     | "check-count-prefix"
     | "check-open-sum-prefix"
     | "propose-count"
@@ -408,11 +414,24 @@ export async function clockDecision(
   return { high: result["high"], allowed };
 }
 
-export async function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
+async function admissionHead(
+  pins: Pins,
+  history: Buffer,
+  operation: "verify-admissions" | "verify-open-admissions",
+): Promise<Head> {
   if (history.length > limit) throw Error("limits.exceeded");
-  const { size, root } = await run(pins, "verify-admissions", history);
+  const { size, root } = await run(pins, operation, history);
   if (!count(size) || !digest(root)) throw Error("verifier-failure");
   return { size, root };
+}
+
+export function verifyHead(pins: Pins, history: Buffer): Promise<Head> {
+  return admissionHead(pins, history, "verify-admissions");
+}
+
+/** Check the pinned, witnessed SVA1 under the opt-in open tally rules. */
+export function verifyOpenHead(pins: Pins, history: Buffer): Promise<Head> {
+  return admissionHead(pins, history, "verify-open-admissions");
 }
 
 /** Lean authenticates both SVA1 histories and checks the earlier log prefix. */
@@ -1014,7 +1033,11 @@ export function setupReport(
     | "review-test"
     | "prepare-test"
     | "propose-test"
-    | "finish-test",
+    | "finish-test"
+    | "review-open-test"
+    | "prepare-open-test"
+    | "propose-open-test"
+    | "finish-open-test",
   input: Buffer,
 ): Promise<Fields> {
   return run(pins, operation, input);

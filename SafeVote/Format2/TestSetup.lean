@@ -1,4 +1,5 @@
 import SafeVote.Format2.Recording
+import SafeVote.Format2.OpenAdmission
 
 /-! # A fresh synthetic two-guardian election
 
@@ -121,12 +122,12 @@ private def registration (assignment : Assignment) (body : Bytes) : Roll.Leaf :=
     Cbor.encode (.array [.bytes handle.val,.text "test"]))
   ⟨handle,digest body,style,.of "ward",.of "voter",commitment⟩
 
-structure Plan where
+structure Plan (caps : Definition.Caps := DefinitionTimeline.limits) where
   private mk ::
   pin : Digest
   code : Digest
   private raw : Bytes
-  private definition : Definition.Checked DefinitionTimeline.limits .test pin raw
+  private definition : Definition.Checked caps .test pin raw
   private head : Bytes
   private roll : List (Bytes × Bytes)
   private ceremonyRows : List Pending
@@ -135,21 +136,25 @@ structure Plan where
   private newKey : Bytes
   voters : List (Bytes × Bytes)
 
-def Plan.rollPin (p : Plan) : Digest := digest p.head
+variable {caps : Definition.Caps}
 
-def Plan.requests (p : Plan) : List Request :=
+def Plan.rollPin (p : Plan caps) : Digest := digest p.head
+
+def Plan.requests (p : Plan caps) : List Request :=
   (p.ceremonyRows ++ [p.lock,p.change]).flatMap Pending.requests
 
 /-- Voter keys are first voter, nonvoter, second voter and replacement for
     the first voter. There are only three registrations. No key component may repeat. -/
-def prepare (roster : Roster) (definition : Bytes) (voterKeys : List Bytes) : Check Plan := do
+private def prepareWith (caps : Definition.Caps) (roster : Roster) (definition : Bytes)
+    (voterKeys : List Bytes) : Check (Plan caps) := do
   let [a,b,c,d] := voterKeys | throw "invalid-wire"
   require (definition.size ≤ Authorities.maxBytes) "row.oversize"
   let pin := digest definition
-  let checked ← Definition.read DefinitionTimeline.limits .test pin definition
+  let checked ← Definition.read caps .test pin definition
   let e := checked.election
   require (e.authorities.guardians.length == 2 && e.authorities.threshold == 2 &&
-    e.policy.acceptance == .auto) "class.unsupported"
+    e.policy.acceptance == .auto && (!caps.openBinary || !Definition.sumOnly e.contests))
+    "class.unsupported"
   let west ← credential e a
   let quiet ← credential e b
   let east ← credential e c
@@ -169,6 +174,11 @@ def prepare (roster : Roster) (definition : Bytes) (voterKeys : List Bytes) : Ch
     replacement code l.handle west next,next,
     [(l.handle.val,west),(m.handle.val,quiet),(r.handle.val,east),(l.handle.val,next)]⟩
 
+def prepare := prepareWith DefinitionTimeline.limits
+
+/-- Use the integer open profile for a definition declaring at least one mix group. -/
+def prepareOpen := prepareWith Definition.openPreviewCaps
+
 /-- The prepared roll preserves every supplied handle and style in order,
     including the nonvoter. The first three accounts use those leaves' credentials.
     The replacement uses the first handle again and adds no registration.
@@ -181,7 +191,7 @@ theorem prepare_issued {r : Roster} {raw : Bytes} {keys : List Bytes} {p : Plan}
         [(r.first.handle,r.first.style),(r.quiet.handle,r.quiet.style),(r.second.handle,r.second.style)] ∧
       p.voters = [(first.handle.val,a),(quiet.handle.val,b),(second.handle.val,c),
         (first.handle.val,p.newKey)] := by
-  unfold prepare at ok
+  unfold prepare prepareWith at ok
   split at ok
   · repeat obtain ⟨_, _, ok⟩ := Checked.bind_ok.mp ok
     cases Checked.pure_ok.mp ok
@@ -194,14 +204,14 @@ private def widths (sigs : List Bytes) : Check Unit := do
 
 /-- The separately signed replacement may be appended later through
     the normal reissue operation. Its log position is not signed. -/
-def reissue (p : Plan) (signatures : List Bytes) : Check Bytes := do
+def reissue (p : Plan caps) (signatures : List Bytes) : Check Bytes := do
   widths signatures
   let (entry,body) ← p.change.attach (signatures.drop 8)
   let _ ← RollAmendment.verify 1 p.code p.definition.election.authorities.rowKeys
     ⟨7,entry,body,p.newKey⟩
   return body
 
-private def assemble (p : Plan) (signatures : List Bytes) : Check AdmissionWire.Input := do
+private def assemble (p : Plan caps) (signatures : List Bytes) : Check AdmissionWire.Input := do
   let _ ← reissue p signatures
   let ceremonyPairs ← (p.ceremonyRows.zip (signatures.take 6)).mapM
     fun (row,sig) => row.attach [sig]
@@ -212,7 +222,7 @@ private def assemble (p : Plan) (signatures : List Bytes) : Check AdmissionWire.
   let rules : DefinitionWire.Input := ⟨p.raw,p.head,lock,.empty,[],entries,bodies,[]⟩
   return ⟨rules,entries.map (fun b => ⟨b,none⟩),p.roll,[]⟩
 
-private def proposal (p : Plan) (x : AdmissionWire.Input) : Check Bytes := do
+private def proposal (p : Plan caps) (x : AdmissionWire.Input) : Check Bytes := do
   let entries := x.rules.entries
   let origin := p.definition.election.authorities.trust.origin
   let some text := Log.printCheckpoint ⟨origin,entries.length,Log.mth entries,[]⟩
@@ -221,7 +231,7 @@ private def proposal (p : Plan) (x : AdmissionWire.Input) : Check Bytes := do
 
 /-- Verify the entire signed ceremony and both lock signatures before
     asking intake and witness signers to attest the seven-entry prefix. -/
-def checkpoint (p : Plan) (signatures : List Bytes) : Check Bytes := do
+def checkpoint (p : Plan caps) (signatures : List Bytes) : Check Bytes := do
   let x ← assemble p signatures
   let replay ← Ceremony.replay p.definition ⟨6,4⟩ x.rows x.rules.ceremony
   let [raw] := x.rules.entries.drop replay.entries.length | throw "lock.order"
@@ -234,20 +244,28 @@ def checkpoint (p : Plan) (signatures : List Bytes) : Check Bytes := do
 
 /-- Match the exact proposed checkpoint text, including its origin and
     empty extension set. Re-read and authenticate the actual SVA1 bytes. -/
-def finish (p : Plan) (signatures : List Bytes) (note : Bytes) : Check Bytes := do
+private def finishWith {α : AdmissionWire.Input → Type}
+    (verify : (x : AdmissionWire.Input) → Check (α x))
+    (p : Plan caps) (signatures : List Bytes) (note : Bytes) : Check Bytes := do
   let some signed := Log.readNote note | throw "log.checkpoint"
   let x ← assemble p signatures
   require (signed.text == (← proposal p x)) "log.checkpoint"
   let packet := Recording.encode {x with rules := {x.rules with note}}
   let parsed ← AdmissionWire.read packet
-  let _ ← AdmissionReport.verify .test p.pin p.code parsed
+  let _ ← verify parsed
   return packet
 
-theorem finish_verified {p : Plan} {signatures : List Bytes} {note packet : Bytes}
-    (ok : finish p signatures note = .ok packet) :
-    ∃ x, AdmissionWire.read packet = .ok x ∧
-      ∃ audit, AdmissionReport.verify .test p.pin p.code x = .ok audit := by
-  unfold finish at ok
+def finish (p : Plan) := finishWith (fun x => AdmissionReport.verify .test p.pin p.code x) p
+
+def finishOpen (p : Plan Definition.openPreviewCaps) :=
+  finishWith (OpenAdmission.check p.pin p.code) p
+
+private theorem finishWith_verified {α : AdmissionWire.Input → Type}
+    {verify : (x : AdmissionWire.Input) → Check (α x)} {p : Plan caps}
+    {signatures : List Bytes} {note packet : Bytes}
+    (ok : finishWith verify p signatures note = .ok packet) :
+    ∃ x, AdmissionWire.read packet = .ok x ∧ ∃ audit, verify x = .ok audit := by
+  unfold finishWith at ok
   cases hn : Log.readNote note with
   | none => simp [hn, throw] at ok
   | some signed =>
@@ -266,5 +284,17 @@ theorem finish_verified {p : Plan} {signatures : List Bytes} {note packet : Byte
             · rename_i audit replay
               cases ok
               exact ⟨parsed,read,audit,replay⟩
+
+theorem finish_verified {p : Plan} {signatures : List Bytes} {note packet : Bytes}
+    (ok : finish p signatures note = .ok packet) :
+    ∃ x, AdmissionWire.read packet = .ok x ∧
+      ∃ audit, AdmissionReport.verify .test p.pin p.code x = .ok audit :=
+  finishWith_verified ok
+
+theorem finishOpen_verified {p : Plan Definition.openPreviewCaps} {signatures : List Bytes}
+    {note packet : Bytes} (ok : finishOpen p signatures note = .ok packet) :
+    ∃ x, AdmissionWire.read packet = .ok x ∧
+      ∃ audit, OpenAdmission.check p.pin p.code x = .ok audit :=
+  finishWith_verified ok
 
 end SafeVote.Format2.TestSetup

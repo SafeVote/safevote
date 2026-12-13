@@ -33,10 +33,8 @@ inductive CredentialProfile where
   | hybrid
   | mixedTest
 
-/-- The manual rehearsal keeps its historical bytes. Scheduled runs supply
-    absolute seconds only, without asserting a local calendar date. -/
-def encode (title question : String) (schedule : Option Schedule) (keys : List Bytes)
-    (profile : CredentialProfile := .hybrid) :
+private def encodeWith (title question : String) (schedule : Option Schedule) (keys : List Bytes)
+    (profile : CredentialProfile) (openCount : Bool) :
     Check Bytes := do
   let (date, times) ← match schedule with
     | none => pure ("2026-01-01", (⟨10,20,30,40⟩ : Schedule))
@@ -45,10 +43,13 @@ def encode (title question : String) (schedule : Option Schedule) (keys : List B
         s.publicUntil ≤ s.archiveUntil && s.archiveUntil ≤ 9007199254740991) "definition.invalid"
       pure ("unspecified", s)
   let a ← authorities keys
+  let (path,group,shuffle) : Value × Value × Value := if openCount then
+    (.text "open",.array [.text "city-mix"],.array [.text "tw-rows"])
+    else (.text "sum",.array [],.array [])
   let contest : Value := .array [.text "city",.text "measure",
     english question,.text "ward",.text "plurality",
     .uint 1,.uint 0,.uint 0,.uint 1,.array [choice "yes" "Yes",choice "no" "No"],
-    .array [],.text "dl",.text "sum",.array [],.array [],.array [.text "plurality",.array []],
+    .array [],.text "dl",path,group,shuffle,.array [.text "plurality",.array []],
     .array [],.array []]
   let (allowed,externalIds) : Value × Value := match profile with
     | .hybrid => (.array [.text "voter-hybrid"], .array [])
@@ -66,5 +67,15 @@ def encode (title question : String) (schedule : Option Schedule) (keys : List B
     .array [.array [.text "ward",.text "district",english "Ward",.array [],.array []]],
     .array [],.array [],.array [contest],.array [style "west" "no" "yes",style "east" "yes" "no"],
     Authorities.codec.enc a,policy,externalIds])
+
+/-- The manual rehearsal keeps its historical bytes. Scheduled runs supply
+    absolute seconds only, without asserting a local calendar date. -/
+def encode (title question : String) (schedule : Option Schedule) (keys : List Bytes)
+    (profile : CredentialProfile := .hybrid) : Check Bytes :=
+  encodeWith title question schedule keys profile false
+
+/-- Manual integer rehearsal with one two-option contest and a witnessed shuffle. -/
+def encodeOpen (title question : String) (keys : List Bytes) : Check Bytes :=
+  encodeWith title question none keys .hybrid true
 
 end SafeVote.Format2.TestDefinition

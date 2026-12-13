@@ -43,6 +43,7 @@ import SafeVote.Format2.RecordCommand
 import SafeVote.Format2.Retention
 import SafeVote.Format2.RosterApproval
 import SafeVote.Format2.SetupCommand
+import SafeVote.Format2.OpenAdmission
 import SafeVote.Format2.TestCheckpoint
 import SafeVote.Format2.TestEnrollment
 import SafeVote.Format2.WebAuthnGrant
@@ -114,6 +115,8 @@ private inductive Evidence where
   | openCount
   | locateRecording | submission | proposal | appendBallot | recording | extension | tally | openTally | agreement | definition | amendedBallot | admissions | admissionPrefix | amendedCanvass | canvassRules | amendedTally
   | file (kind : FileExport.Kind) (op : FileExport.Mode) (generated : String)
+  | openAdmissions
+  | openSetup (op : SafeVote.Format2.SetupCommand.Op)
   | setup (op : SafeVote.Format2.SetupCommand.Op)
   | affidavit | disposition | operation | retention | window | scheduleReview | opening | openingStart | countKey | approvedRoster | deviceAssignment | pending | pendingPair | observerHistory | observerRecency | observerApproval
   | record (op : SafeVote.Format2.RecordCommand.Op)
@@ -150,7 +153,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .platformAttachment => PlatformAttachment.maxBytes
     | .affidavit => Affidavit.maxBytes
     | .file k op _ => FileExport.limit k op
-    | .setup _ => SetupCommand.maxBytes
+    | .setup _ | .openSetup _ => SetupCommand.maxBytes
+    | .openAdmissions => DefinitionWire.maxBytes
     | .approvedRoster => ApprovedRoster.maxBytes
     | .deviceAssignment => DeviceAssignment.maxBytes
     | .countKey => CountKey.maxBytes
@@ -186,6 +190,8 @@ private def verify (input : IO.FS.Stream) (args : List String) (kind : Evidence)
     | .platformChallenge => PlatformChallenge.check mode definitionPin electionCode evidence
     | .platformAttachment => PlatformAttachment.check mode definitionPin electionCode evidence
     | .file k op generated => FileExport.run k op generated mode definitionPin electionCode evidence
+    | .openAdmissions => OpenAdmission.report mode definitionPin electionCode evidence
+    | .openSetup op => SetupCommand.checkOpen op mode definitionPin electionCode evidence
     | .setup op => SetupCommand.check op mode definitionPin electionCode evidence
     | .approvedRoster => ApprovedRoster.check mode definitionPin electionCode evidence
     | .deviceAssignment => DeviceAssignment.check mode definitionPin electionCode evidence
@@ -392,15 +398,23 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
       match result with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
-    if op == "prepare-test" || op == "review-test" then
+    let setup := match op with
+      | "prepare-test" => some (SetupCommand.check .prepare)
+      | "review-test" => some (SetupCommand.check .review)
+      | "prepare-open-test" => some (SetupCommand.checkOpen .prepare)
+      | "review-open-test" => some (SetupCommand.checkOpen .review)
+      | _ => none
+    if let some check := setup then
       if rest != ["test"] then
         IO.println "refuse invalid-arguments"
         return 1
       let bytes ← readRequest input SafeVote.Format2.SetupCommand.maxBytes
-      let step : SafeVote.Format2.SetupCommand.Op := if op == "review-test" then .review else .prepare
-      match SafeVote.Format2.SetupCommand.check step 0 .empty .empty bytes with
+      match check 0 .empty .empty bytes with
       | .ok message => IO.println message; return 0
       | .error reason => IO.println ("refuse " ++ reason); return 1
+  if let "propose-open-test" :: rest := args then return ← verify input rest (.openSetup .propose)
+  if let "finish-open-test" :: rest := args then return ← verify input rest (.openSetup .finish)
+  if let "verify-open-admissions" :: rest := args then return ← verify input rest .openAdmissions
   if let "propose-test" :: rest := args then return ← verify input rest (.setup .propose)
   if let "finish-test" :: rest := args then return ← verify input rest (.setup .finish)
   if let "prepare-record" :: rest := args then return ← verify input rest (.record .prepare)
@@ -410,6 +424,10 @@ def run (input : IO.FS.Stream) (args : List String) : IO UInt32 := do
   if let "checkpoint-roster" :: rest := args then return ← verify input rest (.close .witnessRoster)
   if let "prepare-enrolled-voting-close" :: rest := args then return ← verify input rest (.close .enrolledVoting)
   if let "prepare-enrolled-canvass-close" :: rest := args then return ← verify input rest (.close .enrolledCanvass)
+  if let "prepare-open-voting-close" :: rest := args then return ← verify input rest (.close .openVoting)
+  if let "prepare-open-canvass-close" :: rest := args then return ← verify input rest (.close .openCanvass)
+  if let "propose-open-close" :: rest := args then return ← verify input rest (.close .openPropose)
+  if let "check-open-close" :: rest := args then return ← verify input rest (.close .openConfirm)
   if let "prepare-voting-close" :: rest := args then return ← verify input rest (.close .voting)
   if let "prepare-canvass-close" :: rest := args then return ← verify input rest (.close .canvass)
   if let "propose-close" :: rest := args then return ← verify input rest (.close .propose)

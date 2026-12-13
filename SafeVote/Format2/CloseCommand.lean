@@ -13,7 +13,9 @@ open Profile PacketReader
 open Lean (Json toJson)
 
 inductive Operation where
-  | witnessRoster | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm | countPrefix | openSumPrefix | proposeCount | confirmCount
+  | witnessRoster | voting | enrolledVoting | canvass | enrolledCanvass | propose | confirm
+  | openVoting | openCanvass | openPropose | openConfirm
+  | countPrefix | openSumPrefix | proposeCount | confirmCount
 
 def limit : Operation → Nat
   | .witnessRoster => 4 + TallyWire.maxBytes
@@ -229,24 +231,31 @@ private def run (op : Operation) (pin code : Digest) : Reader (String × Bytes) 
     liftM (count pin code input (some note) (← rows))
   | _ =>
     let x ← liftM (AdmissionWire.read input)
-    let v ← liftM (AdmissionReport.verify .test pin code x)
+    let source : CloseProducer.Source pin code x ← match op with
+      | .openVoting | .openCanvass | .openPropose | .openConfirm =>
+        pure (.opened (← liftM (OpenAdmission.check pin code x)))
+      | _ => pure (.ordinary (← liftM (AdmissionReport.verify .test pin code x)))
     match op with
-    | .witnessRoster => return ("roster", ← liftM (witnessRoster v.timeline.start.checked.election.authorities.trust))
-    | .voting => return ("statement", ← liftM (CloseProducer.voting v))
-    | .canvass => return ("statement", ← liftM (CloseProducer.canvass v (← pair)))
-    | .propose | .confirm =>
+    | .witnessRoster => return ("roster", ← liftM (witnessRoster source.authorities.trust))
+    | .voting | .openVoting => return ("statement", ← liftM source.voting)
+    | .canvass | .openCanvass => return ("statement", ← liftM (source.canvass (← pair)))
+    | .propose | .openPropose | .confirm | .openConfirm =>
       let vote ← pair
       let canvass ← pair
-      let text ← liftM (CloseProducer.checkpoint v vote canvass)
-      if let .confirm := op then
+      let text ← liftM (source.checkpoint vote canvass)
+      match op with
+      | .confirm | .openConfirm =>
         let note ← field Log.maxNoteBytes
         liftM (matchNote text note)
-        unless x.rules.changes.isEmpty do
-          return ("closed", ← liftM (amendedClose pin code input.size x vote canvass note))
+        if let .ordinary _ := source then
+          unless x.rules.changes.isEmpty do
+            return ("closed", ← liftM (amendedClose pin code input.size x vote canvass note))
         let raw ← liftM (TallyEncode.closed x vote canvass note)
-        let _ ← liftM (SumProducer.read pin code raw)
+        match source with
+        | .opened _ => discard <| liftM (SumProducer.readOpen pin code raw)
+        | .ordinary _ => discard <| liftM (SumProducer.read pin code raw)
         return ("closed",raw)
-      return ("checkpoint",text)
+      | _ => return ("checkpoint",text)
     | _ => throw "invalid-arguments"
 
 def check (op : Operation) (mode : UInt32) (definition election input : Bytes) : Check String := do

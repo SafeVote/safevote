@@ -1,8 +1,7 @@
 // Test device orchestration. Only the enrollment receipt crosses into setup.
 // A failed or interrupted round retires every ephemeral signer it started.
 import { randomBytes } from "node:crypto";
-import { ballotProfileFields, enrollmentScope, type TestProposal } from "./setup.ts";
-import { scheduleFields } from "./schedule.ts";
+import { enrollmentScope, proposalOptions, type TestProposal } from "./setup.ts";
 import type { TestAuthorities } from "./authorities.ts";
 import { openTestDevice, type TestDevice } from "./device.ts";
 import {
@@ -65,8 +64,7 @@ function copyProposal(proposal: TestProposal): TestProposal {
   return {
     title,
     question,
-    ...scheduleFields(proposal),
-    ...ballotProfileFields(proposal),
+    ...proposalOptions(proposal),
     salt: exact(salt),
     registrations: Array.from(
       registrations,

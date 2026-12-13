@@ -13,7 +13,7 @@ import { frame, operatorBytes, setupReport, type Pins } from "./recording.ts";
 import { isFields } from "../fields.ts";
 import type { Operators } from "./operator.ts";
 import { scheduleFields, type TestSchedule } from "./schedule.ts";
-import { ballotProfileFields, type TestBallotProfile } from "./ballot-profile.ts";
+import { ballotProfileFields, tallyFields, type TestBallotProfile } from "./ballot-profile.ts";
 
 export interface PublicAccount {
   readonly handle: Buffer;
@@ -99,6 +99,7 @@ export interface TestProposal {
   readonly question: string;
   readonly schedule?: TestSchedule;
   readonly ballotProfile?: TestBallotProfile;
+  readonly tally?: "open";
   readonly salt: Uint8Array;
   readonly registrations: readonly {
     readonly handle: Uint8Array;
@@ -106,9 +107,19 @@ export interface TestProposal {
   }[];
 }
 
-function scheduleFrame(proposal: TestProposal) {
-  const { schedule } = scheduleFields(proposal);
-  const profileTag = ballotProfileFields(proposal).ballotProfile === "mixed-test" ? 0x80 : 0;
+type ProposalOptions = Pick<TestProposal, "schedule" | "ballotProfile" | "tally">;
+
+/** The open rehearsal has a manual close and the ordinary hybrid credentials. */
+export function proposalOptions(proposal: TestProposal): ProposalOptions {
+  return {
+    ...tallyFields(proposal),
+    ...scheduleFields(proposal),
+    ...ballotProfileFields(proposal),
+  };
+}
+
+function scheduleFrame({ schedule, ballotProfile }: ProposalOptions) {
+  const profileTag = ballotProfile === "mixed-test" ? 0x80 : 0;
   if (!schedule) return frame(Buffer.of(profileTag));
   const bytes = Buffer.alloc(33);
   bytes[0] = profileTag | 1;
@@ -124,13 +135,13 @@ function labelFrame(value: string) {
     throw Error("invalid-wire");
   return frame(Buffer.from(value), 256);
 }
-function proposalFrames(proposal: TestProposal) {
+function proposalFrames(proposal: TestProposal, options: ProposalOptions) {
   if (!Array.isArray(proposal.registrations) || proposal.registrations.length !== 3)
     throw Error("invalid-wire");
   return [
     labelFrame(proposal.title),
     labelFrame(proposal.question),
-    scheduleFrame(proposal),
+    scheduleFrame(options),
     frame(proposal.salt, 32),
     ...proposal.registrations.flatMap(
       ({ handle, style }: TestProposal["registrations"][number]) => [
@@ -149,6 +160,7 @@ async function prepare(
   voterKeys: readonly Uint8Array[],
   proof?: Buffer,
 ) {
+  const options = proposalOptions(proposal);
   const issuer = pair(signers.issuer),
     reviewer = pair(signers.reviewer),
     intake = checkpoint(signers.intake),
@@ -158,7 +170,7 @@ async function prepare(
     east = pair(signers.east),
     west = pair(signers.west);
   const keys = Buffer.concat([
-    ...proposalFrames(proposal),
+    ...proposalFrames(proposal, options),
     ...[
       issuer.row.publicKey,
       issuer.record.publicKey,
@@ -177,7 +189,10 @@ async function prepare(
     ].map((k) => frame(k, 2097)),
     ...(proof ? [proof] : []),
   ]);
-  const plan = await setupReport(undefined, proof ? "prepare-test" : "review-test", keys);
+  const open = options.tally === "open";
+  const review = open ? "review-open-test" : "review-test";
+  const prepareProof = open ? "prepare-open-test" : "prepare-test";
+  const plan = await setupReport(undefined, proof ? prepareProof : review, keys);
   const pins = Object.freeze({
     definition: digest(plan["definition"]),
     election: digest(plan["election"]),
@@ -188,6 +203,7 @@ async function prepare(
     code: pins.election,
   });
   return {
+    open,
     scope,
     pins,
     keys,
@@ -219,6 +235,7 @@ export async function provisionTestElection(
 ): Promise<PublicElection> {
   const evidence = consumeEnrollment(roll.scope, roll);
   const {
+    open,
     scope,
     pins,
     keys,
@@ -261,7 +278,11 @@ export async function provisionTestElection(
   for (const { key, kind, pin, message } of jobs)
     signatures.push(frame(await key.sign(kind, message, pin), 19629));
   const signed = Buffer.concat([keys, ...signatures]);
-  const checkpointProposal = await setupReport(pins, "propose-test", signed);
+  const checkpointProposal = await setupReport(
+    pins,
+    open ? "propose-open-test" : "propose-test",
+    signed,
+  );
   const checkpointKeys: CheckpointKeys = {
     origin: "log.example/lock",
     name: "witness.example/review",
@@ -282,7 +303,11 @@ export async function provisionTestElection(
     );
   };
   const note = await attest(operatorBytes(checkpointProposal["checkpoint"], 318));
-  const final = await setupReport(pins, "finish-test", Buffer.concat([signed, frame(note)]));
+  const final = await setupReport(
+    pins,
+    open ? "finish-open-test" : "finish-test",
+    Buffer.concat([signed, frame(note)]),
+  );
   const voters = final["voters"];
   if (!Array.isArray(voters) || voters.length !== 4) throw Error("verifier-failure");
   return {

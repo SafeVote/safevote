@@ -1036,6 +1036,7 @@ format2-operator-test: poll-cli
 	node tests/test_schedule_install.ts
 	node tests/recording-window.ts
 	node tests/test_setup.ts
+	node tests/test_open_setup.ts
 
 .PHONY: format2-recording-test format2-recording-run
 format2-recording-test: build wasm browser-install
@@ -1533,6 +1534,7 @@ seeded-vectors: build build/fixture-openssl county-history-drivers
 	node tests/test_seeded_write_in.ts
 	node tests/test_open_count_signer.ts
 	node tests/test_open_sum_operator.ts
+	node tests/test_open_close.ts
 	node tests/test_seeded_districts.ts
 	node tests/test_seeded_mixed_units.ts
 	OPENSSL="$(if $(OPENSSL_PREFIX),$(OPENSSL_PREFIX)/bin/openssl,openssl)" node tests/test_wire_undeclared_witness.ts --fixed-vectors

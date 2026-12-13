@@ -10,3 +10,16 @@ export function ballotProfileFields(value: object): { readonly ballotProfile?: T
     throw Error("invalid-wire");
   return { ballotProfile: "mixed-test" };
 }
+
+/** Only a manual test election with hybrid credentials supports an open tally. */
+export function tallyFields(value: object): { readonly tally?: "open" } {
+  if (!("tally" in value)) return {};
+  if (
+    !Object.hasOwn(value, "tally") ||
+    value.tally !== "open" ||
+    "schedule" in value ||
+    "ballotProfile" in value
+  )
+    throw Error("invalid-wire");
+  return { tally: "open" };
+}

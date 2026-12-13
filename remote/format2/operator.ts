@@ -1,15 +1,7 @@
 // Test elections only. The caller freezes intake and retains that snapshot.
 // Lean prepares the statements and validates every signed prefix before we
 // request its checkpoint. No stage persists keys or publishes a result.
-import {
-  checkClose,
-  checkCount,
-  prepareVotingClose,
-  prepareCanvassClose,
-  proposeClose,
-  proposeCount,
-  type SignedRow,
-} from "./close.ts";
+import { ordinaryClose, openClose, checkCount, proposeCount, type SignedRow } from "./close.ts";
 import { matchSignedRow, type Pins } from "./recording.ts";
 import { finishSum, prepareSum, rehearseSum, type SumRequest, type SumResult } from "./sum.ts";
 
@@ -54,30 +46,48 @@ export async function signOperatorRow(
   return { entry, body };
 }
 
-export async function closeElection(
+type Closing = Pick<Operators, "voting" | "canvass" | "witness">;
+
+async function closeWith(
+  commands: typeof ordinaryClose,
   pins: Pins,
   history: Uint8Array,
-  ops: Pick<Operators, "voting" | "canvass" | "witness">,
+  ops: Closing,
 ): Promise<Buffer> {
   const trusted = { ...pins };
   const frozen = copy(history);
   const { voting, canvass, witness } = ops;
   const first = await signOperatorRow(
     trusted,
-    await prepareVotingClose(trusted, frozen),
+    await commands.voting(trusted, frozen),
     voting,
     packet,
     header,
   );
   const second = await signOperatorRow(
     trusted,
-    await prepareCanvassClose(trusted, frozen, first),
+    await commands.canvass(trusted, frozen, first),
     canvass,
     packet,
     header,
   );
-  const checkpoint = await proposeClose(trusted, frozen, first, second);
-  return checkClose(trusted, frozen, first, second, copy(await witness(copy(checkpoint)), header));
+  const checkpoint = await commands.propose(trusted, frozen, first, second);
+  return commands.check(
+    trusted,
+    frozen,
+    first,
+    second,
+    copy(await witness(copy(checkpoint)), header),
+  );
+}
+
+export function closeElection(pins: Pins, history: Uint8Array, ops: Closing): Promise<Buffer> {
+  return closeWith(ordinaryClose, pins, history, ops);
+}
+
+/** Authenticate an open-profile history and produce its witnessed closed SVT1. */
+export function closeOpenElection(pins: Pins, history: Uint8Array, ops: Closing): Promise<Buffer> {
+  return closeWith(openClose, pins, history, ops);
 }
 
 async function signCounts(

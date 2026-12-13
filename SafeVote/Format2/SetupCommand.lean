@@ -80,29 +80,47 @@ private def request (r : Request) : Check Json := do
 private def voter (v : Bytes × Bytes) : Check Json := do
   return Json.mkObj [("handle",← bytes v.1),("credential",← bytes v.2)]
 
-def check (op : Op) (mode : UInt32) (definition election input : Bytes) : Check String := do
-  require (mode == 0) "invalid-arguments"
-  require (input.size ≤ maxBytes) "limits.exceeded"
-  let ((title,question,(schedule,profile),roster,keys,challenge,proofs,signatures,note),_) ←
-    (parse op).run {input}
-  let raw ← TestDefinition.encode title question schedule (keys.take 13) profile
-  let plan ← TestSetup.prepare roster raw (keys.drop 13)
+/-- Review, enrollment and signature checks are the same for both tally paths.
+    The checked definition determines which final history reader is required. -/
+private def respond {caps : Definition.Caps} (op : Op) (definition election : Bytes)
+    (plan : Plan caps) (finish : Plan caps → List Bytes → Bytes → Check Bytes)
+    (voters : List Bytes) (challenge : Bytes) (proofs signatures : List Bytes)
+    (note : Bytes) : Check String := do
   let scope := [("definition",toJson (Hash.Sha256.Hex.encode plan.pin.val)),
       ("roll",toJson (Hash.Sha256.Hex.encode plan.rollPin.val)),
       ("election",toJson (Hash.Sha256.Hex.encode plan.code.val))]
   if let .review := op then return (Json.mkObj scope).compress
   -- The host cannot obtain signing requests by substituting a reviewed pin.
   -- Reconstruct the binding from the exact bytes used by this operation.
-  let _ ← TestEnrollment.verify ⟨plan.pin,plan.rollPin,plan.code⟩ challenge (keys.drop 13) proofs
+  let _ ← TestEnrollment.verify ⟨plan.pin,plan.rollPin,plan.code⟩ challenge voters proofs
   if let .prepare := op then
     return (Json.mkObj (("requests",toJson (← plan.requests.mapM request)) :: scope)).compress
   require (definition == plan.pin.val && election == plan.code.val) "setup.pins"
   if let .propose := op then
     let text ← TestSetup.checkpoint plan signatures
     return (Json.mkObj [("checkpoint",← bytes text)]).compress
-  let history ← TestSetup.finish plan signatures note
+  let history ← finish plan signatures note
   let change ← TestSetup.reissue plan signatures
   return (Json.mkObj [("history",← bytes history),("reissue",← bytes change),
     ("voters",toJson (← plan.voters.mapM voter))]).compress
+
+private def checkWith (isOpen : Bool) (op : Op) (mode : UInt32) (definition election input : Bytes) : Check String := do
+  require (mode == 0) "invalid-arguments"
+  require (input.size ≤ maxBytes) "limits.exceeded"
+  let ((title,question,(schedule,profile),roster,keys,challenge,proofs,signatures,note),_) ←
+    (parse op).run {input}
+  let voters := keys.drop 13
+  if isOpen then
+    -- The open rehearsal has no schedule or passkey amendment policy.
+    let (none, .hybrid) := (schedule, profile) | throw "class.unsupported"
+    let raw ← TestDefinition.encodeOpen title question (keys.take 13)
+    let plan ← TestSetup.prepareOpen roster raw voters
+    return ← respond op definition election plan TestSetup.finishOpen voters challenge proofs signatures note
+  let raw ← TestDefinition.encode title question schedule (keys.take 13) profile
+  let plan ← TestSetup.prepare roster raw voters
+  respond op definition election plan TestSetup.finish voters challenge proofs signatures note
+
+def check := checkWith false
+def checkOpen := checkWith true
 
 end SafeVote.Format2.SetupCommand

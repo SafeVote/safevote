@@ -6,8 +6,9 @@ namespace SafeVote.Format2.ClockCommand
 open Profile
 open Lean (Json toJson)
 
-private def manual (epoch : DefinitionTimeline.Epoch .test) : Check Bool := do
-  let .array (_ :: _ :: _ :: _ :: metadata :: _) := epoch.checked.value
+/-- Read the historical rehearsal interval from a checked definition. -/
+def manualValue (value : Cbor.Value) : Check Bool := do
+  let .array (_ :: _ :: _ :: _ :: metadata :: _) := value
     | throw "definition.invalid"
   let (opens, closes, _) ← Definition.metadata metadata
   return opens == 10 && closes == 20
@@ -20,9 +21,9 @@ def report {pin code : Digest} {x : AdmissionWire.Input}
   let reply := fun (schedule : Json) => (Json.mkObj [
     ("root", toJson (Hash.Sha256.Hex.encode checkpoint.root)),
     ("size", toJson checkpoint.size), ("window", schedule)])
-  if ← manual v.timeline.start then
+  if ← manualValue v.timeline.start.checked.value then
     for epoch in v.timeline.view.successors do
-      require (← manual epoch) "class.unsupported"
+      require (← manualValue epoch.checked.value) "class.unsupported"
     return reply .null
   let w ← AdmissionWindow.fromChecked v
   require (w.closes.toNat ≤ Log.maxNumber) "limits.exceeded"
