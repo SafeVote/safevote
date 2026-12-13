@@ -3,41 +3,43 @@ import CurveProof.Inverse
 
 /-! The runtime branches on the integer Z before inverting it, so the
     relation retains the denominator bounds as well as the field equations. -/
-namespace CurveProof.P384
-open SafeVote.Sig.Ecdsa (P384 Projective Point)
+namespace CurveProof.Short
+open SafeVote.Sig.Ecdsa (Curve Projective)
 
-def Rep (P : Projective) : curve.Point → Prop
+variable (c : Curve) [hp : Fact (Nat.Prime c.p)]
+
+def Rep (P : Projective) : (curve c).Point → Prop
   | .zero => P.Z = 0
-  | .some x y _ => 0 < P.Z ∧ P.Z < (P384.p : Int) ∧
-      (P.X : Field) = x * P.Z ∧ (P.Y : Field) = y * P.Z
+  | .some x y _ => 0 < P.Z ∧ P.Z < (c.p : Int) ∧
+      (P.X : Field c) = x * P.Z ∧ (P.Y : Field c) = y * P.Z
 
-@[simp] theorem cast_mod (z : Int) : ((z % (P384.p : Int) : Int) : Field) = (z : Field) :=
-  ZMod.intCast_mod z P384.p
+@[simp] theorem cast_mod (z : Int) : ((z % (c.p : Int) : Int) : Field c) = (z : Field c) :=
+  ZMod.intCast_mod z c.p
 
-theorem z_ne_zero {z : Int} (pos : 0 < z) (lt : z < (P384.p : Int)) :
-    (z : Field) ≠ 0 := by
+theorem z_ne_zero {z : Int} (pos : 0 < z) (lt : z < (c.p : Int)) :
+    (z : Field c) ≠ 0 := by
   intro h
-  have hv := ZMod.val_intCast (n := P384.p) z
+  have hv := ZMod.val_intCast (n := c.p) z
   rw [Int.emod_eq_of_lt (by omega) lt, h] at hv
   simp at hv
   omega
 
-theorem rep_from (a : curve.Point) : Rep (fromMathlib a).toProjective a := by
+theorem rep_from (a : (curve c).Point) : Rep c (fromMathlib c a).toProjective a := by
   cases a with
   | zero => rfl
   | some x y h =>
-    change 0 < (1 : Int) ∧ (1 : Int) < P384.p ∧
-      ((x.val : Int) : Field) = x * (1 : Int) ∧ ((y.val : Int) : Field) = y * (1 : Int)
-    refine ⟨by decide,by decide,?_,?_⟩ <;> simp
+    change 0 < (1 : Int) ∧ (1 : Int) < c.p ∧
+      ((x.val : Int) : Field c) = x * (1 : Int) ∧ ((y.val : Int) : Field c) = y * (1 : Int)
+    refine ⟨by decide, by exact_mod_cast hp.out.one_lt, ?_, ?_⟩ <;> simp
 
-theorem Rep.toAffine {P : Projective} {a : curve.Point} (h : Rep P a) :
-    P384.toAffine P = fromMathlib a := by
+theorem Rep.toAffine {P : Projective} {a : (curve c).Point} (h : Rep c P a) :
+    c.toAffine P = fromMathlib c a := by
   cases a with
-  | zero => exact toAffine_zero P384 P h
+  | zero => exact toAffine_zero c P h
   | some x y hxy =>
     obtain ⟨pos,lt,hx,hy⟩ := h
-    rw [toAffine_nonzero P384 P pos lt,hx,hy,
-      mul_div_cancel_right₀ _ (z_ne_zero pos lt),mul_div_cancel_right₀ _ (z_ne_zero pos lt)]
+    rw [toAffine_nonzero c P pos lt,hx,hy,
+      mul_div_cancel_right₀ _ (z_ne_zero c pos lt),mul_div_cancel_right₀ _ (z_ne_zero c pos lt)]
     rfl
 
-end CurveProof.P384
+end CurveProof.Short

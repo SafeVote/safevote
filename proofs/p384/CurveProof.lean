@@ -1,5 +1,7 @@
 import CurveProof.Add
 import CurveProof.Combination
+import CurveProof.Composite
+import CurveProof.Domains
 import CurveProof.Encoding
 import CurveProof.Generator
 import CurveProof.Scalars
@@ -11,14 +13,24 @@ namespace CurveProof.P384
 open SafeVote.Sig.Ecdsa (Point P384)
 open SafeVote.Profile.P384 (suite)
 
+instance : Fact P384.p.Prime := d384.fieldPrime
+instance : (Short.curve P384).IsElliptic := d384.smooth
+
+abbrev curve := Short.curve P384
+abbrev Canonical := Short.Canonical P384
+abbrev toMathlib := Short.toMathlib P384
+abbrev fromMathlib := Short.fromMathlib P384
+abbrev equiv := Short.equiv P384
+
 theorem mul_from (x y : curve.Point) :
     suite.mul (fromMathlib x) (fromMathlib y) = fromMathlib (x + y) :=
-  (add_rep (rep_from x) (rep_from y)).toAffine
+  Short.Rep.toAffine P384 (Short.add_rep P384 (Short.rep_from P384 x) (Short.rep_from P384 y))
 
 theorem power_from (x : curve.Point) (n : Nat) :
     suite.power (fromMathlib x) n = fromMathlib (n • x) :=
-  combination_zero_nsmul P384 Rep (fun P a => P = fromMathlib a)
-    (by change (0 : Int) = 0; rfl) add_rep double_rep Rep.toAffine n _ x (rep_from x)
+  combination_zero_nsmul P384 (Short.Rep P384) (fun P a => P = fromMathlib a)
+    (by change (0 : Int) = 0; rfl) (Short.add_rep P384) (Short.double_rep P384)
+    (Short.Rep.toAffine P384) n _ x (Short.rep_from P384 x)
 
 private theorem infinity_iff (P : Point) : (P == .infinity) = true ↔ P = .infinity := by
   cases P with
@@ -43,7 +55,7 @@ theorem member_from (x : curve.Point) :
   | zero => exact iff_of_true rfl (nsmul_zero suite.q)
   | some x y h =>
     let a : curve.Point := .some x y h
-    have valid : P384.validPublicKey (fromMathlib a) = true := fromMathlib_canonical a
+    have valid : P384.validPublicKey (fromMathlib a) = true := Short.fromMathlib_canonical P384 a
     change (false || (P384.validPublicKey (fromMathlib a) &&
       (suite.power (fromMathlib a) suite.q == .infinity))) = true ↔ _
     rw [valid, power_from, Bool.true_and, Bool.false_or, infinity_iff]
@@ -52,7 +64,7 @@ theorem member_from (x : curve.Point) :
 theorem member_view {P : Point} (h : suite.member P = true) :
     ∃ x : curve.Point, P = fromMathlib x ∧ suite.q • x = 0 := by
   let x := toMathlib P (canonical_of_member h)
-  have he : fromMathlib x = P := fromMathlib_toMathlib _ _
+  have he : fromMathlib x = P := Short.fromMathlib_toMathlib P384 _ _
   exact ⟨x, he.symm, (member_from x).mp (he.symm ▸ h)⟩
 
 /-- All obligations for the same suite used to verify ballots and tallies. -/

@@ -18,7 +18,8 @@ curve-proof-cache:
 	cmp lean-toolchain proofs/p384/lean-toolchain
 	cd proofs/p384 && "$(LAKE)" exe cache get \
 		Mathlib.AlgebraicGeometry.EllipticCurve.Affine.Point Mathlib.Algebra.Field.ZMod \
-		Mathlib.FieldTheory.Finite.Basic Mathlib.Tactic.FieldSimp Mathlib.Tactic.Ring
+		Mathlib.FieldTheory.Finite.Basic Mathlib.NumberTheory.LucasLehmer \
+		Mathlib.Tactic.FieldSimp Mathlib.Tactic.Ring
 
 curve-proof:
 	cmp lean-toolchain proofs/p384/lean-toolchain
