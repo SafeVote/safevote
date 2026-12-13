@@ -54,6 +54,7 @@ import SafeVote.Sig.MlVerdict
 import SafeVote.Sig.SlhAddress
 import SafeVote.Sig.SlhIndex
 import SafeVote.Sig.SlhDispatch
+import SafeVote.Sig.SlhVerdict
 import SafeVote.Sig.CompositeVerdict
 import SafeVote.Sig.LockVerdict
 import SafeVote.Sig.SlhAddressBounds

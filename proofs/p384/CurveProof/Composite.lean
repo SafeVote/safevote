@@ -2,6 +2,7 @@ import CurveProof.Named
 import SafeVote.Sig.CompositeVerdict
 import SafeVote.Sig.LockVerdict
 import SafeVote.Sig.MlVerdict
+import SafeVote.Sig.SlhVerdict
 import SafeVote.Sig.Sha256Spec
 import SafeVote.Sig.Sha512Spec
 
@@ -108,7 +109,7 @@ def LockConditions (key repr sig : Bytes) : Prop :=
     (ek.size = 97 ∧ es.size = 96 ∧
       CurveProof.Accepts d384 .fixed 48 48 (Sha512Spec.digest384 repr) ek es .empty) ∧
     (sk.size = 48 ∧ ss.size = 16224 ∧
-      SlhDsa.Accepted .s192 sk repr ss "mldsa65-p384-slh192s".toUTF8)
+      SlhSpec.Accepts .s192 sk repr ss "mldsa65-p384-slh192s".toUTF8)
 
 def LockAccepted (key message sig : Bytes) : Prop :=
   LockConditions key (representative .m65p384 message "sv2/mldsa65-p384-slh192s/lock".toUTF8) sig
@@ -125,7 +126,7 @@ theorem lock_verdict (key message sig : Bytes) :
     have ok : "sv2/mldsa65-p384-slh192s/lock".toUTF8.size < 256 := by decide
     simp only [Representative.LockAccepted, LockAccepted, Representative.checked, ok, ite_true,
       Option.some.injEq, representative_eq, exists_eq_left', Representative.LockConditions,
-      LockConditions, ml, ec, Sha512Spec.sha384_eq]
+      LockConditions, ml, ec, SlhSpec.accepted_iff, Sha512Spec.sha384_eq]
   exact ⟨(Representative.lock_accepts_iff ..).trans h, (Representative.lock_refuses_iff ..).trans h.not⟩
 
 end CurveProof.Composite
