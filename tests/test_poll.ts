@@ -40,10 +40,13 @@ import { launchChromium, type Page } from "./browser.ts";
 import { checkReceipts } from "./format2-browser-voter.ts";
 import { fieldsOf, item, itemsOf, parse } from "./helpers.ts";
 import { acceptPairedAssignment, checkPairedPoll, pairPollDevices } from "./paired-poll.ts";
+import { openPlatformAuthenticator } from "./platform-authenticator.ts";
+import { voteWithPlatformAssignment } from "./platform-voter-page.ts";
 import { pollCompose } from "./poll-compose.ts";
 import { checkPollLimits, pollContainer } from "./poll-container.ts";
 import { virtualPasskey } from "./virtual-passkey.ts";
 
+const platformMode = process.argv[2] === "--platform";
 const externalSecond = process.argv[2] === "--external-second";
 const pairedSecond = process.argv[2] === "--paired-second";
 const secondMode = pairedSecond
@@ -57,7 +60,15 @@ const launch =
   mode === "--compose" ? pollCompose : mode === "--container" ? pollContainer : undefined;
 assert.deepEqual(
   process.argv.slice(2),
-  launch ? ["--postgres", mode] : postgres ? ["--postgres"] : secondMode ? [secondMode] : [],
+  launch
+    ? ["--postgres", mode]
+    : postgres
+      ? ["--postgres"]
+      : secondMode
+        ? [secondMode]
+        : platformMode
+          ? ["--platform"]
+          : [],
 );
 const socket = process.env["SV_POLL_SOCKET"] ?? "";
 if (postgres) {
@@ -177,6 +188,7 @@ const child = spawn(
     "--vote",
     ...(postgres ? ["--postgres"] : []),
     ...(secondMode ? [secondMode, "--roster"] : []),
+    ...(platformMode ? ["--allow-mixed-test", "--enroll-passkey", "--roster"] : []),
   ],
   {
     cwd,
@@ -349,11 +361,18 @@ async function download(page: Page, id: string) {
   return pending;
 }
 
+function excludesCredentialId(bytes: Buffer, id: Buffer) {
+  assert(!bytes.includes(id));
+  assert(!bytes.includes(id.toString("base64url")));
+  assert(!bytes.includes(id.toString("base64")));
+}
+
+let platform: Awaited<ReturnType<typeof openPlatformAuthenticator>> | undefined;
 let prefix: PrefixStore | undefined;
 let unfrozen: PrefixStore | undefined;
 poll: try {
   const rosterCode = "191b3e7ebbc5f21df726bbfd8429f00b01737656fc82c71fb95f2e559af2c900";
-  if (secondMode) {
+  if (secondMode || platformMode) {
     const file = resolve("examples/sv2/approved-roster.txt");
     assert.equal(createHash("sha256").update(readFileSync(file)).digest("hex"), rosterCode);
     await organizer.answer("Approved roster file", file);
@@ -388,10 +407,24 @@ poll: try {
   const question = "Should the town open a second library?";
   await admin.getByTestId("field.proposal.title").fill(title);
   await admin.getByTestId("field.proposal.question").fill(question);
+  if (platformMode) {
+    const choice = admin.getByTestId("field.proposal.mixed");
+    assert(!(await choice.isChecked()));
+    await choice.check();
+  }
   await admin.getByTestId("review.propose").click();
   await admin.getByTestId("review.approve").waitFor();
+  if (platformMode) {
+    await expectLine(/^Ballot credentials .*vote\.example\.test$/);
+    await admin.reload();
+    await admin.getByTestId("review.approve").waitFor();
+    assert.match(
+      await admin.getByTestId("review.ballotProfile").innerText(),
+      /vote\.example\.test/,
+    );
+  }
   await expectLine(/^Manual timing$/);
-  if (secondMode) assert.equal(await valueAfter("Roster SHA-256"), rosterCode);
+  if (secondMode || platformMode) assert.equal(await valueAfter("Roster SHA-256"), rosterCode);
   const definition = await valueAfter("Election definition");
   const roll = await valueAfter("Voter list");
   const election = await valueAfter("Election code");
@@ -399,7 +432,7 @@ poll: try {
   await panel.getByRole("heading", { name: en["review.manual"], exact: true }).waitFor();
   assert.equal(await panel.locator("time").count(), 0);
   assert.deepEqual(await panel.locator("dl code").allTextContents(), [definition, roll, election]);
-  if (secondMode)
+  if (secondMode || platformMode)
     assert.deepEqual(
       await panel.locator("ol code").allTextContents(),
       ["1", "2", "3"].map((digit) => digit.repeat(64)),
@@ -436,6 +469,24 @@ poll: try {
     const proof = await holder.file("Enrollment proof", 32 + 3405);
     assert.equal(readFileSync(proof).toString("hex", 0, 32), digest);
     await organizer.answer("Second voter enrollment response file", proof);
+  }
+  if (platformMode) {
+    platform = await openPlatformAuthenticator();
+    const id = Buffer.from(platform.id);
+    for (const account of [registrar, operator])
+      account.page.on("request", (request) => {
+        excludesCredentialId(Buffer.from(request.url()), id);
+        const body = request.postDataBuffer();
+        if (body) excludesCredentialId(body, id);
+      });
+    await organizer.answer(
+      "Voting passkey public key",
+      Buffer.from(platform.pk).toString("base64url"),
+    );
+    const challenge = await valueAfter("Voting passkey challenge");
+    assert.match(challenge, /^[a-f0-9]{64}$/);
+    const assertion = await platform.assert(Buffer.from(challenge, "hex"));
+    await organizer.answer("Voting passkey assertion", assertion.toString("base64url"));
   }
   const withdrawalId = await valueAfter("Role checkpoint ID");
   assert.match(withdrawalId, /^[0-9a-f]{64}$/);
@@ -748,7 +799,17 @@ poll: try {
     assert.equal(await page.getByTestId("operation.size").textContent(), String(size));
     if (target) assert.equal(await page.getByTestId("operation.target").textContent(), target);
     else assert.equal(await page.getByTestId("operation.target").count(), 0);
+    if (platformMode && target)
+      assert.equal(
+        await action.locator(".operation-effect").innerText(),
+        en["operation.effect.keep-earlier"],
+      );
     await page.getByTestId("operation.review").click();
+    if (platformMode && target)
+      assert.equal(
+        await action.locator(".operation-effect").innerText(),
+        en["operation.effect.keep-earlier"],
+      );
     await page.getByTestId("operation.confirm").click();
     await page
       .locator('[data-testid="operation.panel"][data-phase="done"]')
@@ -770,6 +831,66 @@ poll: try {
     );
     assert.equal(result.status, 0);
     return fieldsOf(parse(result.stdout.toString()));
+  }
+  if (platform) {
+    const { bindVotingPasskey } = await import("../scripts/dev/assignment.ts");
+    const initialRecords = verify("verify-admissions", openingHistory);
+    assert.equal(initialRecords["registrations"], 3);
+    assert.deepEqual(initialRecords["ballots"], []);
+    const changed = await operate(admin, retained.size, handle);
+    await expectRetained(openingSize + 1, changed.toString("base64"));
+    assert.equal(verify("verify-admissions", changed)["replacements"], 1);
+    await restart();
+    send("replacement");
+    const issued = await issuedAssignment("Replacement");
+    send("replacement " + join(cwd, "ballot-request.bin"));
+    assert.equal(
+      await expectLine(/^(The replacement voter signs|That device is not active|SHA-256)/),
+      "The replacement voter signs with their passkey.",
+    );
+    const base = { bytes: readFileSync(issued.path), code: issued.code };
+    const stale = { bytes: readFileSync(primaryAssignment.path), code: primaryAssignment.code };
+    const id = Buffer.from(platform.id);
+    for (const bytes of [openingHistory, changed, base.bytes, stale.bytes])
+      excludesCredentialId(bytes, id);
+    const ballot = await voteWithPlatformAssignment(
+      platform,
+      site,
+      pins,
+      (rawId) => bindVotingPasskey(base.bytes, base.code, Uint8Array.from(rawId)),
+      [stale, base],
+    );
+    // The downloaded receipt, independently retained log and organizer pages
+    // all refer to the election approved by these two accounts.
+    await expectRetained(openingSize + 2);
+    excludesCredentialId(retained.history, id);
+    const record = await operate(operator.page, retained.size);
+    const counted = verify("verify-disposition", record);
+    assert.equal(counted["counted"], 1);
+    assert.equal(counted["size"], retained.size + 3);
+    const contest = fieldsOf(item(itemsOf(counted["contests"]), 0));
+    const group = fieldsOf(item(itemsOf(contest["groups"]), 0));
+    assert.deepEqual(group["totals"], [1, 0]);
+    assert.deepEqual(counted["ballots"], [
+      {
+        position: retained.size - 1,
+        tracker: ballot.tracker.toString("hex"),
+        revision: 1,
+        counted: true,
+      },
+    ]);
+    assert.equal(await operator.page.getByTestId("operation.total").innerText(), "1");
+    assert.equal(await operator.page.getByTestId("operation.column/1").innerText(), "1");
+    assert.equal(await operator.page.getByTestId("operation.column/2").innerText(), "0");
+    excludesCredentialId(record, id);
+    await checkReceipts(browser, pins, [ballot.receipt], record, ["counted"]);
+    organizer.expectPrivate(id.toString("base64url"), id.toString("base64"));
+    send("quit");
+    assert.equal((await exit)[0], 0);
+    console.log(
+      "Registrar-approved mixed poll survived restart, counted one passkey-signed Yes, and verified the voter’s downloaded receipt offline.",
+    );
+    break poll;
   }
   const primary = await vote("primary");
   await restart();
@@ -998,6 +1119,7 @@ poll: try {
   if (child.exitCode !== 0) image?.cleanup();
   await exit;
   await holder?.close();
+  await platform?.close();
   unfrozen?.close();
   prefix?.close();
   await browser.close();

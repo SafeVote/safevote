@@ -28,11 +28,13 @@ import { readRequestFile } from "./file-signer.ts";
 import { listenHolder, type HolderChannel } from "./holder-channel.ts";
 import { readHolderIdentity } from "./holder-identity.ts";
 import { deliverAssignment, receiveEnrollment } from "./holder-offer.ts";
+import type { PlatformPlan } from "./platform-plan.ts";
 import type { PollBackend } from "./poll-recording.ts";
 
 process.umask(0o077);
 const args = new Set(process.argv.slice(2));
 const voting = args.has("--vote");
+const enrollPasskey = args.has("--enroll-passkey");
 const postgres = args.has("--postgres");
 const externalSecond = args.has("--external-second");
 const pairedSecond = args.has("--paired-second");
@@ -184,6 +186,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       return {
         ...(port.allowMixedTest && { allowMixedTest: port.allowMixedTest }),
         async propose(proposal) {
+          if (enrollPasskey && proposal.ballotProfile !== "mixed-test") return false;
           const staged = await port.propose(proposal);
           const pending = staged && binding && slot?.pending();
           if (pending) compare(pending, roster?.code);
@@ -243,6 +246,10 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
       console.log(
         "Open or reload " + admin.origin + "/ in the same browser and create a test proposal.",
       );
+      if (enrollPasskey)
+        console.log(
+          "Select “Allow a voting passkey in this test election” before submitting the proposal.",
+        );
       for (;;) {
         await prompt(
           "Follow the dashboard instructions, compare the public values here and press Enter after approval.",
@@ -285,6 +292,12 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
             const { runPoll } = await import("./poll.ts");
             stop.signal.throwIfAborted();
             const { title, question } = pending.proposal;
+            let platform: PlatformPlan | undefined;
+            if (enrollPasskey) {
+              const { preparePlatformPlan } = await import("./platform-plan.ts");
+              platform = await preparePlatformPlan(election, authorities, prompt);
+            }
+            stop.signal.throwIfAborted();
             try {
               await runPoll({
                 openDirectory: () => openApprovalStore(journal, false),
@@ -297,6 +310,7 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
                 question,
                 election,
                 roll,
+                ...(platform && { platform }),
                 secondVoter: pairedSecond ? "paired" : externalSecond ? "external" : "local",
                 id,
                 recent: (account) => accounts.recent(account),
@@ -331,6 +345,11 @@ async function run(backend: PollBackend, roster?: ApprovedRoster, policy?: Roste
 // Select storage once, before opening either site. A failed PostgreSQL
 // connection must never silently create a different election in SQLite.
 async function start() {
+  if (enrollPasskey && (!voting || !args.has("--allow-mixed-test"))) {
+    console.error("Use --enroll-passkey with both --vote and --allow-mixed-test.");
+    process.exitCode = 2;
+    return;
+  }
   if (pairedSecond && (!voting || externalSecond)) {
     console.error(
       "Use --paired-second with --vote. Choose one enrollment method for the second voter.",
@@ -348,6 +367,7 @@ async function start() {
           "--ephemeral",
           "--vote",
           "--allow-mixed-test",
+          "--enroll-passkey",
           "--postgres",
           "--external-second",
           "--paired-second",
@@ -357,7 +377,7 @@ async function start() {
     )
   ) {
     console.error(
-      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots.",
+      "Use --vote for a poll, optionally with --postgres or --external-second. Choose --roster for a list or --signed-roster for registrar approval. Use --ephemeral for a free port. Use --allow-mixed-test to offer test passkeys for ballots. Add --enroll-passkey to enroll one in a mixed poll.",
     );
     process.exitCode = 2;
     return;

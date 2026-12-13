@@ -54,20 +54,40 @@ async function serveVoter(page: Page, backend: string, privateIds: Buffer[]) {
   assert.match((await loaded.headerValue("content-security-policy")) ?? "", /script-src 'self'/);
 }
 
+const handoff = (bytes: Buffer) => ({ bytes, code: hash("sha256", bytes) });
+
 export async function castPlatformOnPage(
   device: PlatformAuthenticator,
   session: PlatformSession,
   backend: string,
   updated: Buffer,
 ): Promise<{ tracker: Buffer; receipt: Buffer }> {
-  const page = device.page;
-  const other = await device.register();
-  assert.notDeepEqual(other.pk, device.pk);
   const pins = { definition: session.pin.toString("hex"), election: session.code.toString("hex") };
   const original = { credential: session.originalCredential, history: session.history };
   const replaced = { credential: session.credential, history: updated };
   const assignment = (id: number[]) =>
     privatePlatformAssignment(pins, session.handle, replaced, original, Uint8Array.from(id));
+  return voteWithPlatformAssignment(device, backend, pins, (id) => handoff(assignment(id)), [
+    handoff(privateAssignment(pins, session.handle, original)),
+    handoff(privateAssignment(pins, session.handle, replaced, original)),
+  ]);
+}
+
+interface Handoff {
+  bytes: Buffer;
+  code: string;
+}
+
+export async function voteWithPlatformAssignment(
+  device: PlatformAuthenticator,
+  backend: string,
+  pins: { definition: string; election: string },
+  assignment: (id: number[]) => Handoff,
+  refused: readonly Handoff[],
+): Promise<{ tracker: Buffer; receipt: Buffer }> {
+  const page = device.page;
+  const other = await device.register();
+  assert.notDeepEqual(other.pk, device.pk);
   const active = assignment(device.id);
   const field = (name: string) => page.getByTestId(name);
   const phase = (name: string) => page.locator('main[data-phase="' + name + '"]').waitFor();
@@ -78,27 +98,24 @@ export async function castPlatformOnPage(
   });
   await serveVoter(page, backend, [Buffer.from(device.id), Buffer.from(other.id)]);
   assert.equal(await page.evaluate(() => location.origin), "https://" + platformRp);
-  async function open(bytes: Buffer) {
+  async function open({ bytes, code }: Handoff) {
     await phase("start");
-    await field("assignment-code").fill(hash("sha256", bytes));
+    await field("assignment-code").fill(code);
     await field("assignment").setInputFiles({
       name: "assignment.json",
       mimeType: "application/json",
       buffer: bytes,
     });
   }
-  for (const bytes of [
-    privateAssignment(pins, session.handle, original),
-    privateAssignment(pins, session.handle, replaced, original),
-  ]) {
-    await open(bytes);
+  for (const invalid of refused) {
+    await open(invalid);
     await phase("error");
     assert.equal(await field("sign-passkey").count(), 0);
     assert.equal(casts, 0);
     await field("reset").click();
   }
-  async function review(bytes: Buffer) {
-    await open(bytes);
+  async function review(file: Handoff) {
+    await open(file);
     await phase("choose");
     await field("yes").check();
     await field("review").click();

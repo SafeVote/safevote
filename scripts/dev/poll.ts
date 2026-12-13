@@ -14,7 +14,9 @@ import { handover } from "../../remote/organizer/handover.ts";
 import { roleCommand, roleTerminal, roleMessage } from "./role-terminal.ts";
 import { management } from "../../remote/organizer/management.ts";
 import type { PollDirectory, PollBinding } from "../../remote/organizer/approval-store.ts";
-import { bindLifecycle } from "../../remote/organizer/lifecycle.ts";
+import type { PlatformPlan } from "./platform-plan.ts";
+import { openPlatformClaims } from "../../remote/organizer/platform-claim.ts";
+import { bindLifecycle, bindPlatformLifecycle } from "../../remote/organizer/lifecycle.ts";
 import type { ManageFormat2 } from "../../remote/organizer/format2.ts";
 import { assignmentFiles, privateAssignment } from "./assignment.ts";
 import { deviceGate } from "./device-gate.ts";
@@ -31,6 +33,7 @@ interface Options {
   title: string;
   question: string;
   election: PublicElection;
+  platform?: PlatformPlan;
   backend: PollBackend;
   roll: TestRoll;
   secondVoter: "local" | "external" | "paired";
@@ -50,7 +53,7 @@ export async function runPoll(options: Options): Promise<void> {
   const { issuer, registrar, operator, title, question, election, roll, id, prompt, install } =
     options;
   const { pins, history, operators, primary, second, replacement } = election;
-  const { approved } = options;
+  const { approved, platform } = options;
   if (approved.code !== pins.election || approved.definition !== pins.definition)
     throw Error("approval-mismatch");
   const roles: PollBinding = {
@@ -59,8 +62,10 @@ export async function runPoll(options: Options): Promise<void> {
     registrar,
     operator,
     scope: { ...approved },
-    body: Buffer.from(election.reissue),
-    credential: Buffer.from(replacement.credential),
+    // A platform plan pins the unsigned intent across role changes. Its
+    // amendment only exists after the registrar confirms the request.
+    body: platform?.binding ?? Buffer.from(election.reissue),
+    credential: Buffer.from(platform?.evidence.credential ?? replacement.credential),
   };
   const folder = resolve("build", "reviews", id, "private");
   mkdirSync(folder, { mode: 0o700 });
@@ -75,7 +80,15 @@ export async function runPoll(options: Options): Promise<void> {
   }
 
   const assets = voterAssets(fileURLToPath(new URL("../../build/format2-voter/", import.meta.url)));
-  await supervise();
+  const claims = platform
+    ? openPlatformClaims(resolve(folder, "platform-claims.sqlite"), true)
+    : undefined;
+  try {
+    if (claims && platform) claims.advanceHead(pins.election, null, platform.permit.head);
+    await supervise();
+  } finally {
+    claims?.close();
+  }
 
   async function supervise() {
     let port = 0;
@@ -102,12 +115,21 @@ export async function runPoll(options: Options): Promise<void> {
         try {
           const { store, witness } = recording;
           if (!port) console.log("Reservation journal ID " + recording.reservationId);
+          const signed = platform?.signed();
+          // Before signing, no replacement may match the recorder's index.
           const recovered = port
-            ? await store.recoverPoll(history, roles.body, roles.credential, witness, retained)
+            ? await store.recoverPoll(
+                history,
+                signed ?? roles.body,
+                roles.credential,
+                witness,
+                retained,
+              )
             : undefined;
           const service = electionService(store, witness);
           const devices = deviceGate(recovered);
-          const grant = await bindLifecycle({
+          if (platform && recovered?.replacement && !signed) throw Error("unexpected-replacement");
+          const config: Parameters<typeof bindPlatformLifecycle>[0] = {
             issuer,
             pins,
             title,
@@ -115,9 +137,6 @@ export async function runPoll(options: Options): Promise<void> {
             head: service.voter.head,
             registrar: {
               reference: bound.registrar,
-              ...(recovered?.replacement && { completed: recovered.replacement }),
-              body: roles.body,
-              credential: roles.credential,
               replace: (head, body, credential) =>
                 devices.replace(() => service.registrar.replace(head, body, credential)),
             },
@@ -130,7 +149,42 @@ export async function runPoll(options: Options): Promise<void> {
                 return recording.finish(head, operators);
               },
             },
-          });
+          };
+          const grant =
+            platform && claims
+              ? await bindPlatformLifecycle(
+                  config,
+                  {
+                    claims,
+                    permit: platform.permit,
+                    evidence: platform.evidence,
+                    statement: platform.statement,
+                    async sign(reserved) {
+                      const current = await service.voter.head();
+                      const expected = platform.permit.head;
+                      if (
+                        !bound.active("registrar") ||
+                        !devices.allowed("primary") ||
+                        current.size !== expected.size ||
+                        current.root !== expected.root
+                      )
+                        throw Error("stale-head");
+                      return platform.sign(reserved);
+                    },
+                  },
+                  recovered?.replacement && signed
+                    ? { ...recovered.replacement, body: signed }
+                    : undefined,
+                )
+              : await bindLifecycle({
+                  ...config,
+                  registrar: {
+                    ...config.registrar,
+                    ...(recovered?.replacement && { completed: recovered.replacement }),
+                    body: roles.body,
+                    credential: roles.credential,
+                  },
+                });
           const site = await startVoterServer({
             pins,
             voter: service.voter,
@@ -206,7 +260,7 @@ export async function runPoll(options: Options): Promise<void> {
                   privateAssignment(
                     pins,
                     primary.handle,
-                    { credential: replacement.credential, history: evidence },
+                    { credential: Buffer.from(roles.credential), history: evidence },
                     { credential: primary.credential, history },
                   ),
                 );
@@ -218,6 +272,10 @@ export async function runPoll(options: Options): Promise<void> {
                 continue;
               }
 
+              if (name === "replacement" && platform) {
+                console.log("The replacement voter signs with their passkey.");
+                continue;
+              }
               if (name === "second" && options.secondVoter !== "local") {
                 console.log("The second voter signs on their own device.");
                 continue;

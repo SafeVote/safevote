@@ -78,6 +78,7 @@ async function checkedClaim(permit: PlatformPermit, evidence: PlatformEvidence) 
   ]);
   const result = await preparePlatformReplacement({ definition, election }, input);
   if (
+    Object.keys(result).length !== 7 ||
     result["handle"] !== handle ||
     result["oldId"] !== oldId ||
     result["newId"] !== newId ||
@@ -100,6 +101,15 @@ async function checkedClaim(permit: PlatformPermit, evidence: PlatformEvidence) 
     statement,
     request: { election, handle, oldId, nonce, head: { size, root }, input: fingerprint },
   };
+}
+
+/** Check possession before offering the statement for review. No reservation is made. */
+export async function checkPlatformRequest(
+  permit: PlatformPermit,
+  evidence: PlatformEvidence,
+): Promise<Buffer> {
+  const { statement } = await checkedClaim(permit, evidence);
+  return statement;
 }
 
 /** Authenticate an exact existing reservation, including its original permit times.

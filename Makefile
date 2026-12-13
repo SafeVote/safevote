@@ -1280,6 +1280,7 @@ holder-test: poll-cli dev-cores node_modules/.safevote-stamp
 poll-test: poll-assets browser-install holder-test
 	node tests/test_file_signer.ts
 	node tests/test_poll.ts
+	node tests/test_poll.ts --platform
 	node tests/test_poll.ts --external-second
 	node tests/test_poll.ts --paired-second
 

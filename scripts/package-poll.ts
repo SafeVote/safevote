@@ -34,6 +34,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
     "remote/sqlite.ts", // Organizer data, retained history and both custody journals.
     ...[
       "authorities",
+      "ballot-profile",
       "checkpoint-ports",
       "checkpoint",
       "close",
@@ -90,6 +91,9 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "format2",
       "assignments",
       "management",
+      "operation-port",
+      "platform-claim",
+      "platform-replacement",
       "poll-access",
       "handover",
       "recent-accounts",
@@ -123,6 +127,7 @@ export function pollFiles(backend: "sqlite" | "postgres"): string[] {
       "holder-frames",
       "holder-identity",
       "holder-offer",
+      "platform-plan",
       "poll",
       "poll-recording",
       "poll-roles",
