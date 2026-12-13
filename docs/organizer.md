@@ -8,12 +8,24 @@ Should the library open on Sundays? Put your own yes/no question on the ballot, 
 | Offer voting passkeys as an election rule | [Start a poll with the test passkey option](#offer-voting-passkeys-in-a-test-election) |
 | Use three public voter IDs and ballot styles from an approved file | [`make run-election-with-roster`](#use-an-approved-voter-list) |
 | Require a separate registrar signature before enrollment | [`make run-election-with-signed-roster`](#sign-the-voter-list-and-election-together) |
+| Review a completed open count and download the signed record | [`make review-open-count`](#review-a-completed-open-count) |
 | Practice approving the question and voter list with one account | [`make review-election`](#create-a-format-2-test-election) |
 | Run the full poll with PostgreSQL and recover the count after shutdown | [`make run-postgres-election`](#run-the-poll-with-postgresql) |
 
-**Before you start**, set up the [development tools](development.md) on a Mac or Linux computer. Use a browser that supports passkeys and free up port 9090 for the organizer site. Each command starts a new election. For a shorter guided demo, run `make dev`.
+**Before you start**, set up the [development tools](development.md) on a Mac or Linux computer. Use a browser that supports passkeys and free up port 9090 for the organizer site. The poll commands start a new election. The open-count review uses a completed election and chooses a free local port. For a shorter guided demo, run `make dev`.
 
 The demo runs on your computer. Its decryption keys are public, so anyone can read the demo ballots.
+
+## Review a completed open count
+
+Run `make review-open-count` to inspect the [signed exchange example](../examples/sv2/exchange/open.svu). Lean checks the complete record against its [definition pin and election code](../examples/sv2/exchange/open-pins.txt) before the organizer site opens.
+
+1. Open the registration address printed in the terminal. Create an account with a passkey.
+2. Copy **My code** into the terminal and press Enter. Open the dashboard address in the same browser.
+3. Under **Verified election count**, check the two counted ballots. The city contest has one vote in each column. Match the column numbers to the options in the signed definition. Open counts with write-ins also show the names and their votes.
+4. Choose **Download signed election record** to save `record.svu`. Compare its SHA-256 with the digest on screen. Type `quit` in the terminal to close the site and remove its temporary account store.
+
+The launcher accepts a code from a sign-in within the past 15 minutes. For another completed test count, run `node scripts/dev/review-open-count.ts PIN CODE FILE` with the independently obtained definition pin, election code and path to the SVU1 file. [What the organizer can check](spec/wire-page-matrix.md#review-a-completed-open-count)
 
 ## Create a Format 2 test election
 

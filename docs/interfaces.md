@@ -38,6 +38,12 @@ The [dashboard](../remote/organizer/organizer.tsx) still mounts the screens and 
 
 The [operator terminal](../scripts/dev/role-terminal.ts) parses commands, presents prompts and translates results. The [handover session](../remote/organizer/handover.ts) receives a dialog and a freshness check through ports. The [host](../scripts/dev/poll.ts) connects these to the live stores and drains the old binding before reopening. The terminal never decides whether an account may take over.
 
+### Completed open counts
+
+The [local launcher](../scripts/dev/review-open-count.ts) binds a completed count to a recently signed-in organizer. The [archive adapter](../scripts/dev/open-count.ts) snapshots the file, verifies it through native Lean and computes its SHA-256. Each request resolves the current issuer and account assignment. `GET /manage/open-count` returns the assigned report or a null report. `GET /manage/open-count/<digest>.svu` returns the same verified bytes only while that digest is assigned.
+
+The [browser host](../remote/organizer/open-count-host.tsx) discards a hidden dashboard’s result and ignores replies from older loads. The [view](../remote/organizer/open-count-view.tsx) renders the ordered columns, reported write-ins, pins and download. The [shared response validator](../clients/typescript/open-tally-response.ts) checks transport bounds. The view needs no key access, ballot input or authority to finish an election.
+
 ## Voter and offline tools
 
 In a mixed test election, the signed definition permits hybrid keys and voting passkeys. The active credential in the witnessed history determines which one can sign for this voter. The guided poll starts with hybrid assignments. With `--enroll-passkey`, the registrar reviews a replacement on the dashboard. The [voter-side helper](../scripts/dev/assignment.ts) checks the handoff code and adds the authenticator ID locally. The [supervisor](../scripts/dev/platform-plan.ts) receives the public key and proof of possession. [Organizer guide](organizer.md#offer-voting-passkeys-in-a-test-election) · [Replacement service](../remote/organizer/lifecycle.ts)
