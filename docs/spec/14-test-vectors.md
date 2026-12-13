@@ -305,11 +305,29 @@ recount. A unit that omits the contest contributes the identity. The proof
 pairs lists by position, so identical ballots keep their multiplicity.
 `column_product` identifies the product of the unmasked cells with the
 group encoding of the recounted total. `accepted_iff_preserved` then gives
-the exact remaining obligation. For each column, show that moving from
-the grouped input ciphertexts to the shuffled rows and applying the two
-sets of guardian factors preserves that product. The theorem establishes
-the equivalence without assuming the comparison succeeded. Proving
-preservation for all accepted records remains open.
+the exact test for agreement. Each column product must equal the product
+of the unmasked grouped ciphertexts.
+
+At `6d85137c`, [`same_inputs`](../../SafeVote/Format2/OpenInputAgreement.lean)
+proves that the two calculations start with the same column product for
+any declared open contest. Each counted ballot contributes once when
+its style includes the contest. [Omitted contests](../../SafeVote/Format2/OpenAssignment.lean)
+and [padding in a merged unit](../../SafeVote/Format2/OpenRowPart.lean)
+contribute the identity. The proof allows repeated rows and contests
+with encrypted write-in text before the selected column.
+
+For SVU1, `comparison` proves that the two totals agree without
+assuming the verifier has already compared them. The proof requires
+a common mathematical exponent for the election key, [true shuffle
+statements and correct opening masks](../../SafeVote/Format2/OpenUnitsProduct.lean)
+for each checked unit, and [correct masks for the signed sum groups](../../SafeVote/Format2/OpenSumProduct.lean).
+The exponent appears only in the proof.
+
+**What would close this case?** Retain a complete SVU1 that reaches
+`tally.cross-check`, or prove agreement for every pair that passes the
+earlier checks. The conditional theorem leaves open whether accepted
+transcripts guarantee those shuffle and mask relations. More examples
+of honest openings cannot settle that question.
 
 #### Suite parameter boundary
 
