@@ -83,6 +83,12 @@ Both profiles enroll the same four hybrid keys and require the same four possess
 
 `propose-test test PIN CODE` takes the same input followed by the ten framed authority signatures in request order. It returns the checkpoint text. `finish-test test PIN CODE` additionally takes the framed signed checkpoint note and returns the witnessed history, public credential assignments and a separate signed replacement. Both commands recheck enrollment and refuse a mismatch between the reconstructed pins and `PIN CODE` with `setup.pins`. The synthetic host still arranges the replacement in advance. No registration in this exercise establishes real voter eligibility.
 
+### Open election setup
+
+Use `review-open-test`, `prepare-open-test`, `propose-open-test` and `finish-open-test` with the corresponding proposal frames and arguments above. The command selects an open count. Only the manual hybrid frame is accepted. The definition fixes a two-option city measure with the `city-mix` shuffle group, the `tw-rows` shuffle and no write-ins. The [organizer](../organizer.md#set-up-an-election-with-an-open-count) approves the resulting definition, roster and election code.
+
+`verify-open-admissions test PIN CODE` takes the unframed SVA1 history and reports the witnessed `size` and `root`. The [open admission reader](../../SafeVote/Format2/OpenAdmission.lean) accepts unamended histories with at least one open contest. It verifies the ordered roll, key replacements and signed ballots before returning the checkpoint.
+
 ## Prepare component signatures
 
 The synthetic key holder calls `safevote signing-input test KIND ROLE PIN` with the exact public message on stdin. [Lean](../../SafeVote/Format2/SigningInput.lean) selects the verification context. A caller cannot supply a context or an already hashed representative.
@@ -167,6 +173,12 @@ Lean verifies the original history once and validates the proposed ballot agains
 [Recording.record_eq_full](../../SafeVote/Format2/Recording.lean) proves that the optimized call returns the same result as full replay, including refusal codes. The signer checks its own proposal independently.
 
 On success the JSON includes `check` set to `recorded`, the position, revision and tracker, the new root and the new SVA1 bytes as base64 `history`. [Witnessed.exactBytes and Recorded.appended](../../SafeVote/Format2/Recording.lean) relate those bytes to the submitted candidate and the new checkpoint. The [tests](../../tests/test_recording.ts) exercise two different positions and compare the entire packet against an independent encoding. This evidence establishes recording in that witnessed view. It cannot establish freshness, durable storage or final counting.
+
+### One open ballot
+
+The opt-in commands `propose-open-recording test PIN CODE` and `check-open-recording test PIN CODE` use the corresponding proposal and confirmation frames above. They accept an unamended open election with manual timing and automatic acceptance. The proposal returns the prior root and the checkpoint text for the next root. Confirmation requires a witness note over that text. It returns the new root, the extended SVA1 and a `windowHead` with a null voting window.
+
+[Lean replays the returned history](../../SafeVote/Format2/OpenRecording.lean) under the original pins. The [local voter](../../tests/OpenDraft.lean) supplies a signed submission through a separate test process. The [one-vote rehearsal](wire-service-matrix.md#one-vote-in-a-fresh-open-election) ends at the sum cross-check. The persistent recording service and the browser still use the ordinary profile.
 
 ### One recording attempt
 
