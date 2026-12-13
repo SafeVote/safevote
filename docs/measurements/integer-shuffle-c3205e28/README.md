@@ -1,0 +1,64 @@
+# Single-column integer shuffle trial
+
+This part of [SHUFFLE-04](../../open-work.md#shuffle-04) uses the diagnostic
+at `c3205e28`. The question is whether an eight-worker verifier returns
+the same results as a one-worker verifier on the same 50,000 encrypted
+rows and how much time each phase takes. The diagnostic uses a standalone
+proof. The [county election](../../spec/county-record.md) has a different
+number of rows, five columns and a signed history.
+
+## Trial design
+
+The 12 December 2026 run uses one Apple M5 Max host with 18 CPU cores
+and 128 GiB RAM, macOS 27.2.1, Node 24.24.0 and Lean 4.36.0. Other tests
+ran on the host at the same time. Record each elapsed time and peak
+resident set size. One run per configuration supports a feasibility
+check. It cannot establish a typical speedup.
+
+1. Run the [independent test prover](../../../tests/large-shuffle-vector.ts)
+   once with eight workers for ballot and generator setup. Require 50,000
+   distinct first coordinates, 50,001 ordered bases, a successful
+   independent check and a 54,900,184-byte proof in 53 chunks.
+2. Match every SHA-256 digest in the generated manifest. Independently
+   recompute the proof root over consecutive 1 MiB chunks, including the
+   short final chunk, and compare it to the supplied root. Pin that
+   root for both replays.
+3. Run the [native verifier](../../../tests/ShuffleScale.lean) once with
+   one worker and then once with eight workers. Each invocation derives
+   its own bases from the context and uses them for both equation checks.
+   Keep bucket multiplication, hashing, input bytes and pin identical.
+   Compare the individual phase times and the sum of derivation, file
+   checking and equations for the original proof. Also record the wall
+   time of the complete process including all controls.
+
+Each of the three processes has a 4,500-second elapsed limit and a 3 GiB
+resident memory limit. Sample RSS every half second, stop on a limit
+and retain the final peak from the operating system. A stopped trial
+leaves any unseen verdicts outstanding.
+
+| Case | Required result in both native runs |
+| --- | --- |
+| Derived bases compared with the independent list | Match in order |
+| Last base replaced with the first | `proof.shuffle` |
+| Last byte missing | `invalid-wire` |
+| Wrong root | `row.body-digest` |
+| Original proof | Accepted |
+| Last scalar changed, root recomputed | Valid canonical proof fields, then `proof.shuffle` |
+
+## Reproduction
+
+The output directory contains public synthetic election data. Supply the
+independently checked root as 64 lowercase hexadecimal digits. Apply the
+time and memory limits separately to each process.
+
+```sh
+make shuffle-scale-driver
+dir=$(mktemp -d)
+node --max-old-space-size=2048 tests/large-shuffle-vector.ts --rows 50000 --workers 8 "$dir"
+build/shuffle/ShuffleScale "$dir" 50000 1 "$root"
+build/shuffle/ShuffleScale "$dir" 50000 8 "$root"
+```
+
+The P-384 comparison and an alternative generator check have separate
+outstanding verdicts. The default public verifier retains its existing
+workload limits.

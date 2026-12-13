@@ -94,6 +94,8 @@ node tests/large-shuffle-vector.ts --rows 955 --workers 8 "$dir"
 build/shuffle/ShuffleScale "$dir" 955 8 b1fc8e916f615d7186773e31bbfef2010ea9cf1ddf23d86c27023c89deb7fa79
 ```
 
+The [50,000-row trial plan](../measurements/integer-shuffle-c3205e28/README.md) fixes the inputs, verdicts and resource ceilings for the larger run.
+
 The 955-row rehearsal accepted the proof. It refused a substituted
 generator, a truncated stream, a different root and a changed scalar
 under a recomputed root. Both equation checks used the same generators
